@@ -41,9 +41,11 @@ def get_cfg_from_args(args):
     args.output_dir = os.path.abspath(args.output_dir)
     args.opts += [f"train.output_dir={args.output_dir}"]
     default_cfg = OmegaConf.create(dinov2_default_config)
-    cfg = OmegaConf.load(args.config_file)
+    cfg = OmegaConf.load('dinov2/configs/train/vitl16_short.yaml')
     cfg = OmegaConf.merge(default_cfg, cfg, OmegaConf.from_cli(args.opts))
     return cfg
+
+
 
 
 def default_setup(args):
@@ -58,6 +60,7 @@ def default_setup(args):
     utils.fix_random_seeds(seed + rank)
     logger.info("git:\n  {}\n".format(utils.get_sha()))
     logger.info("\n".join("%s: %s" % (k, str(v)) for k, v in sorted(dict(vars(args)).items())))
+
 
 
 def setup(args):

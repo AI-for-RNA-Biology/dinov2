@@ -67,7 +67,7 @@ def _make_mmap_tarball(tarballs_root: str, mmap_cache_size: int):
     return _mmap_tarball
 
 
-class ImageNet22k(ExtendedVisionDataset):
+class ImageNet22k(  ):
     _GZIPPED_INDICES: Set[int] = {
         841_545,
         1_304_131,

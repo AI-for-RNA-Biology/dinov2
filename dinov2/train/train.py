@@ -11,7 +11,9 @@ from functools import partial
 
 from fvcore.common.checkpoint import PeriodicCheckpointer
 import torch
+from zmq import device
 
+from dinov2 import train
 from dinov2.data import SamplerType, make_data_loader, make_dataset
 from dinov2.data import collate_data_and_cast, DataAugmentationDINO, MaskingGenerator
 import dinov2.distributed as distributed
@@ -26,7 +28,7 @@ from dinov2.train.ssl_meta_arch import SSLMetaArch
 torch.backends.cuda.matmul.allow_tf32 = True  # PyTorch 1.12 sets this to False by default
 logger = logging.getLogger("dinov2")
 
-
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 def get_args_parser(add_help: bool = True):
     parser = argparse.ArgumentParser("DINOv2 training", add_help=add_help)
     parser.add_argument("--config-file", default="", metavar="FILE", help="path to config file")
@@ -129,7 +131,7 @@ def do_test(cfg, model, iteration):
         # save teacher checkpoint
         teacher_ckp_path = os.path.join(eval_dir, "teacher_checkpoint.pth")
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
-
+import pandas as pd
 
 def do_train(cfg, model, resume=False):
     model.train()
@@ -190,12 +192,9 @@ def do_train(cfg, model, resume=False):
     )
 
     # setup data loader
-
-    dataset = make_dataset(
-        dataset_str=cfg.train.dataset_path,
-        transform=data_transform,
-        target_transform=lambda _: (),
-    )
+    # Load the training data
+    train_data_path = "/idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered"
+    dataset = make_dataset(train_data_path=train_data_path, transform=data_transform)
     # sampler_type = SamplerType.INFINITE
     sampler_type = SamplerType.SHARDED_INFINITE
     data_loader = make_data_loader(

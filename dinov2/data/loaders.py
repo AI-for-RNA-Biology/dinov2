@@ -10,6 +10,8 @@ from typing import Any, Callable, List, Optional, TypeVar
 import torch
 from torch.utils.data import Sampler
 
+from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
+
 from .datasets import ImageNet, ImageNet22k
 from .samplers import EpochSampler, InfiniteSampler, ShardedInfiniteSampler
 
@@ -62,11 +64,13 @@ def _parse_dataset_str(dataset_str: str):
         raise ValueError(f'Unsupported dataset "{name}"')
 
     return class_, kwargs
-
-
+import pandas as pd
+import os
+import pandas as pd
+from typing import Callable, Optional
+import shutil
 def make_dataset(
-    *,
-    dataset_str: str,
+    train_data_path: str,
     transform: Optional[Callable] = None,
     target_transform: Optional[Callable] = None,
 ):
@@ -81,10 +85,8 @@ def make_dataset(
     Returns:
         The created dataset.
     """
-    logger.info(f'using dataset: "{dataset_str}"')
 
-    class_, kwargs = _parse_dataset_str(dataset_str)
-    dataset = class_(transform=transform, target_transform=target_transform, **kwargs)
+    dataset = HistopathologicalDataset(train_data_path,transform=transform)
 
     logger.info(f"# of dataset samples: {len(dataset):,d}")
 

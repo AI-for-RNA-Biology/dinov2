@@ -122,7 +122,7 @@ def _collect_env_vars() -> Dict[str, str]:
 
 
 def _is_slurm_job_process() -> bool:
-    return "SLURM_JOB_ID" in os.environ
+    return False
 
 
 def _parse_slurm_node_list(s: str) -> List[str]:
