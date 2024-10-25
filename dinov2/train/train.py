@@ -11,9 +11,8 @@ from functools import partial
 
 from fvcore.common.checkpoint import PeriodicCheckpointer
 import torch
-from zmq import device
 
-from dinov2 import train
+
 from dinov2.data import SamplerType, make_data_loader, make_dataset
 from dinov2.data import collate_data_and_cast, DataAugmentationDINO, MaskingGenerator
 import dinov2.distributed as distributed
@@ -71,7 +70,7 @@ def build_schedulers(cfg):
         final_value=cfg.optim["min_lr"],
         total_iters=cfg.optim["epochs"] * OFFICIAL_EPOCH_LENGTH,
         warmup_iters=cfg.optim["warmup_epochs"] * OFFICIAL_EPOCH_LENGTH,
-        start_warmup_value=0,
+        start_warmup_value=cfg.optim["lr"],
     )
     wd = dict(
         base_value=cfg.optim["weight_decay"],

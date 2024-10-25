@@ -4,11 +4,28 @@
 # found in the LICENSE file in the root directory of this source tree.
 
 import logging
+from re import S
+from jax import config
+from numpy import number
+import timm
 
 from . import vision_transformer as vits
 
 
 logger = logging.getLogger("dinov2")
+import torch
+from PIL import Image
+
+
+def split_qkv_weights(state_dict, layer_name):
+    qkv = state_dict.pop(layer_name)
+
+    dim = qkv.shape[0]
+    q_weight, k_weight, v_weight = torch.chunk(qkv, 3, dim=0)
+
+    state_dict[layer_name.replace("qkv", "q_proj")] = q_weight
+    state_dict[layer_name.replace("qkv", "k_proj")] = k_weight
+    state_dict[layer_name.replace("qkv", "v_proj")] = v_weight
 
 
 def build_model(args, only_teacher=False, img_size=224):
@@ -29,15 +46,109 @@ def build_model(args, only_teacher=False, img_size=224):
         )
         teacher = vits.__dict__[args.arch](**vit_kwargs)
         if only_teacher:
+            # Load pretrained weights for the teacher model
+            model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
+            teacher.load_state_dict(model.state_dict(), strict=False)
             return teacher, teacher.embed_dim
+
         student = vits.__dict__[args.arch](
             **vit_kwargs,
             drop_path_rate=args.drop_path_rate,
             drop_path_uniform=args.drop_path_uniform,
         )
         embed_dim = student.embed_dim
+
+        # Load pretrained weights for both student and teacher models
+        model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
+                 # Forward a 224x224 empty image into the student network
+        import torchvision.transforms as transforms
+
+        image_path = "/idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered/B_rep1_patch0000.tiff"
+        image = Image.open(image_path).convert("RGB")
+
+        # Define the transformation
+        transform = transforms.Compose(
+            [
+                transforms.Resize((224, 224)),
+                transforms.ToTensor(),
+            ]
+        )
+
+        # Apply the transformation to the image
+        empty_image = transform(image).unsqueeze(0).to(torch.device("cuda"))
+
+        with torch.no_grad():
+            model = model.to(torch.device("cuda"))
+            test_QKV = model(empty_image)
+            
+        state_dict = model.state_dict()
+
+        # Modify the state_dict keys
+        block_group_size = 6  # Example value, adjust as needed
+        new_state_dict = {}
+        for layer_name in state_dict.keys():
+            parts = layer_name.split('.')
+            if parts[0] == 'blocks':
+                # Extract the block index
+                block_idx = int(parts[1])
+
+                # Calculate the new group and subgroup
+                new_group = block_idx // block_group_size  # integer division
+
+                # Construct the new layer name by inserting the subgroup into the block index
+                new_layer_name = f"blocks.{new_group}.{block_idx}.{'.'.join(parts[2:])}"
+
+                # Add the new layer name to the new_state_dict
+                new_state_dict[new_layer_name] = state_dict[layer_name]
+            else:
+                new_state_dict[layer_name] = state_dict[layer_name]
+
+
+        # Split qkv weights and update the new_state_dict
+        for layer_name in list(new_state_dict.keys()):
+            if "attn.qkv" in layer_name:
+                split_qkv_weights(new_state_dict, layer_name)
+
+
+        # Load the modified state_dict into the student and teacher models
+        student.load_state_dict(new_state_dict, strict=False)
+        teacher.load_state_dict(new_state_dict, strict=False)
+
+
+        with torch.no_grad():
+            student = student.to(torch.device("cuda"))
+            test = student(empty_image)
+            print(torch._euclidean_dist(test_QKV, test)/ test.numel())
+
+        logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
+
     return student, teacher, embed_dim
 
 
 def build_model_from_cfg(cfg, only_teacher=False):
     return build_model(cfg.student, only_teacher=only_teacher, img_size=cfg.crops.global_crops_size)
+
+from peft import LoraModel, LoraConfig
+
+
+def explora(model, num_blocks, number_of_unfreezed_blocks):
+    print(model)
+    config = LoraConfig(
+        r=4,  # The rank of the low-rank adaptation matrices
+        lora_alpha=16,  # Scaling factor for LoRA
+        lora_dropout=0.1,  # Dropout rate for LoRA
+        target_modules=["q_proj", "v_proj"],
+        fan_in_fan_out=False,  # Set according to matrix shape (default False for most transformer models)
+        bias="none"  # Configure whether LoRA adds a bias term (can also be 'all' or 'lora_only')
+    )
+    loramodel = LoraModel(model, config, "default")
+    for name, param in model.named_parameters():
+        if "blocks" in name:
+            block_number = int(name.split(".")[2])
+            if block_number <= num_blocks - number_of_unfreezed_blocks:
+                param.requires_grad = False
+            else:
+                param.requires_grad = True
+        else:
+            param.requires_grad = True
+    return model
