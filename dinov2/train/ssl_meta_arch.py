@@ -118,7 +118,7 @@ class SSLMetaArch(nn.Module):
         # there is no backpropagation through the teacher, so no need for gradients
         for p in self.teacher.parameters():
             p.requires_grad = False
-        # Check if student and teacher have logged the same weights
+
 
     
         logger.info(f"Student and Teacher are built: they are both {cfg.student.arch} network.")

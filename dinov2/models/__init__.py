@@ -61,25 +61,24 @@ def build_model(args, only_teacher=False, img_size=224):
         # Load pretrained weights for both student and teacher models
         model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
                  # Forward a 224x224 empty image into the student network
-        import torchvision.transforms as transforms
+        # import torchvision.transforms as transforms
 
-        image_path = "/idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered/B_rep1_patch0000.tiff"
-        image = Image.open(image_path).convert("RGB")
+        # image_path = "/idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered/B_rep1_patch0000.tiff"
+        # image = Image.open(image_path).convert("RGB")
 
         # Define the transformation
-        transform = transforms.Compose(
-            [
-                transforms.Resize((224, 224)),
-                transforms.ToTensor(),
-            ]
-        )
+        # transform = transforms.Compose(
+        #     [
+        #         transforms.Resize((224, 224)),
+        #         transforms.ToTensor(),
+        #     ]
+        # )
 
         # Apply the transformation to the image
-        empty_image = transform(image).unsqueeze(0).to(torch.device("cuda"))
+        # empty_image = transform(image).unsqueeze(0)
 
-        with torch.no_grad():
-            model = model.to(torch.device("cuda"))
-            test_QKV = model(empty_image)
+        # with torch.no_grad():
+        #     test_QKV = model(empty_image)
             
         state_dict = model.state_dict()
 
@@ -114,11 +113,11 @@ def build_model(args, only_teacher=False, img_size=224):
         student.load_state_dict(new_state_dict, strict=False)
         teacher.load_state_dict(new_state_dict, strict=False)
 
-
-        with torch.no_grad():
-            student = student.to(torch.device("cuda"))
-            test = student(empty_image)
-            print(torch._euclidean_dist(test_QKV, test)/ test.numel())
+        # with torch.no_grad():
+        #     test = student(empty_image)
+        #     print(torch._euclidean_dist(test_QKV, test)/ test.numel())
+        student = explora(student)
+        teacher = explora(teacher,freeze=False)
 
         logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
 
@@ -131,24 +130,25 @@ def build_model_from_cfg(cfg, only_teacher=False):
 from peft import LoraModel, LoraConfig
 
 
-def explora(model, num_blocks, number_of_unfreezed_blocks):
-    print(model)
-    config = LoraConfig(
-        r=4,  # The rank of the low-rank adaptation matrices
-        lora_alpha=16,  # Scaling factor for LoRA
-        lora_dropout=0.1,  # Dropout rate for LoRA
-        target_modules=["q_proj", "v_proj"],
-        fan_in_fan_out=False,  # Set according to matrix shape (default False for most transformer models)
-        bias="none"  # Configure whether LoRA adds a bias term (can also be 'all' or 'lora_only')
-    )
-    loramodel = LoraModel(model, config, "default")
-    for name, param in model.named_parameters():
-        if "blocks" in name:
-            block_number = int(name.split(".")[2])
-            if block_number <= num_blocks - number_of_unfreezed_blocks:
-                param.requires_grad = False
+def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
+    #print(model)
+    if freeze:
+        for name, param in model.named_parameters():
+            if "blocks" in name:
+                block_number = int(name.split(".")[2])
+                if block_number < num_blocks - number_of_unfreezed_blocks:
+                    # Allow norm layers within the LoRA blocks to be trainable
+                    if "norm" in name or "ls1.gamma" in name:
+                        param.requires_grad = True
+                    else:
+                        param.requires_grad = False
+                else:
+                    param.requires_grad = True
             else:
                 param.requires_grad = True
-        else:
-            param.requires_grad = True
-    return model
+    config = LoraConfig(
+        r=64,  # The rank of the low-rank adaptation matrices
+        target_modules=["q_proj", "v_proj"]
+    )
+    return LoraModel(model, config, "default")
+ 
