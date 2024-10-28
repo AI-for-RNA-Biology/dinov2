@@ -6,6 +6,7 @@
 from functools import partial
 import logging
 
+import peft
 import torch
 from torch import nn
 
@@ -396,8 +397,10 @@ class SSLMetaArch(nn.Module):
             raise NotImplementedError
         # below will synchronize all student subnetworks across gpus:
         for k, v in self.student.items():
-            self.teacher[k].load_state_dict(self.student[k].state_dict())
+
             student_model_cfg = self.cfg.compute_precision.student[k]
-            self.student[k] = get_fsdp_wrapper(student_model_cfg, modules_to_wrap={BlockChunk})(self.student[k])
+            self.student[k] = get_fsdp_wrapper(student_model_cfg, modules_to_wrap={nn.Linear,peft.tuners.lora.LoraLayer})(self.student[k])
+            
             teacher_model_cfg = self.cfg.compute_precision.teacher[k]
-            self.teacher[k] = get_fsdp_wrapper(teacher_model_cfg, modules_to_wrap={BlockChunk})(self.teacher[k])
+            self.teacher[k] = get_fsdp_wrapper(teacher_model_cfg, modules_to_wrap={nn.Linear,peft.tuners.lora.LoraLayer})(self.teacher[k])
+

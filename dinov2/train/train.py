@@ -191,7 +191,7 @@ def do_train(cfg, model, resume=False):
 
     # setup data loader
     dataset = make_dataset(train_data_path=cfg.train.data_path, transform=data_transform)
-    sampler_type = SamplerType.INFINITE if cfg.train.distributed else SamplerType.SHARDED_INFINITE
+    sampler_type = SamplerType.INFINITE
     data_loader = make_data_loader(
         dataset=dataset,
         batch_size=cfg.train.batch_size_per_gpu,
@@ -232,7 +232,10 @@ def do_train(cfg, model, resume=False):
         apply_optim_scheduler(optimizer, lr, wd, last_layer_lr)
 
         # move data to device
-        data = {k: v.to(device) for k, v in data.items()}
+        data = {
+            k: v.to(torch.float16) if isinstance(v, torch.Tensor) and v.dtype == torch.float32 else v
+            for k, v in data.items()
+        }
 
         # compute losses
         optimizer.zero_grad(set_to_none=True)
@@ -284,16 +287,20 @@ def do_train(cfg, model, resume=False):
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
 
+def print_model_layers_status(model):
+    for name, param in model.named_parameters():
+        status = "Frozen" if not param.requires_grad else "Trainable"
+        print(f"Layer: {name} | Status: {status}")
+
 
 def main(args):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cfg = setup(args)
 
     model = SSLMetaArch(cfg).to(device)
-    print(model)
-    model.prepare_for_distributed_training()
 
-    logger.info("Model:\n{}".format(model))
+    model.prepare_for_distributed_training()
+    print_model_layers_status(model)
     if args.eval_only:
         iteration = (
             FSDPCheckpointer(model, save_dir=cfg.train.output_dir)
@@ -304,7 +311,6 @@ def main(args):
         return do_test(cfg, model, f"manual_{iteration}")
 
     do_train(cfg, model, resume=not args.no_resume)
-
 
 
 if __name__ == "__main__":

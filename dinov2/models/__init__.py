@@ -132,13 +132,20 @@ from peft import LoraModel, LoraConfig
 
 def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
     #print(model)
+
+    config = LoraConfig(
+        r=64,  # The rank of the low-rank adaptation matrices
+        target_modules=["q_proj", "v_proj"],
+        layers_to_transform=range(0,num_blocks - number_of_unfreezed_blocks),
+    )
+    model = LoraModel(model, config,"default")
     if freeze:
         for name, param in model.named_parameters():
             if "blocks" in name:
-                block_number = int(name.split(".")[2])
+                block_number = int(name.split(".")[3])
                 if block_number < num_blocks - number_of_unfreezed_blocks:
                     # Allow norm layers within the LoRA blocks to be trainable
-                    if "norm" in name or "ls1.gamma" in name:
+                    if "norm" in name or "ls1.gamma" in name or "ls2.gamma" in name or "lora_A" in name or "lora_B" in name:
                         param.requires_grad = True
                     else:
                         param.requires_grad = False
@@ -146,9 +153,5 @@ def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
                     param.requires_grad = True
             else:
                 param.requires_grad = True
-    config = LoraConfig(
-        r=64,  # The rank of the low-rank adaptation matrices
-        target_modules=["q_proj", "v_proj"]
-    )
-    return LoraModel(model, config, "default")
+    return model
  
