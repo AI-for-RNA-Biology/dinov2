@@ -4,41 +4,41 @@ compute_precision:
   grad_scaler: true
   teacher:
     backbone:
-      sharding_strategy: NO_SHARD
+      sharding_strategy: SHARD_GRAD_OP  # Example sharding strategy
       mixed_precision:
         param_dtype: fp16
         reduce_dtype: fp16
         buffer_dtype: fp32
     dino_head:
-      sharding_strategy: NO_SHARD
+      sharding_strategy: SHARD_GRAD_OP  # Example sharding strategy
       mixed_precision:
         param_dtype: fp16
         reduce_dtype: fp16
         buffer_dtype: fp32
     ibot_head:
-      sharding_strategy: NO_SHARD
+      sharding_strategy: SHARD_GRAD_OP  # Example sharding strategy
       mixed_precision:
         param_dtype: fp16
         reduce_dtype: fp16
         buffer_dtype: fp32
   student:
     backbone:
-      sharding_strategy: NO_SHARD
+      sharding_strategy: SHARD_GRAD_OP  # Example sharding strategy
       mixed_precision:
         param_dtype: fp16
         reduce_dtype: fp16
         buffer_dtype: fp32
     dino_head:
-      sharding_strategy: NO_SHARD
+      sharding_strategy: SHARD_GRAD_OP  # Example sharding strategy
       mixed_precision:
         param_dtype: fp16
-        reduce_dtype: fp32
+        reduce_dtype: fp16  # Changed to fp16 for consistency
         buffer_dtype: fp32
     ibot_head:
-      sharding_strategy: NO_SHARD
-      mixed_precision:
+      sharding_strategy: SHARD_GRAD_OP  # Example sharding strategy
+      mixed_precision:  # Added missing mixed_precision settings
         param_dtype: fp16
-        reduce_dtype: fp32
+        reduce_dtype: fp16
         buffer_dtype: fp32
 dino:
   loss_weight: 1.0
@@ -59,7 +59,7 @@ ibot:
   head_nlayers: 3
   head_hidden_dim: 2048
 train:
-  batch_size_per_gpu: 32
+  batch_size_per_gpu: 48
   dataset_path: HistoDataset
   data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
   output_dir: /home/path/to/output/vitl16

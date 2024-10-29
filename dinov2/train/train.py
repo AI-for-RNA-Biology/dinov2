@@ -70,7 +70,7 @@ def build_schedulers(cfg):
         final_value=cfg.optim["min_lr"],
         total_iters=cfg.optim["epochs"] * OFFICIAL_EPOCH_LENGTH,
         warmup_iters=cfg.optim["warmup_epochs"] * OFFICIAL_EPOCH_LENGTH,
-        start_warmup_value=cfg.optim["lr"],
+        start_warmup_value=0,
     )
     wd = dict(
         base_value=cfg.optim["weight_decay"],
@@ -277,9 +277,9 @@ def do_train(cfg, model, resume=False):
         metric_logger.update(total_loss=losses_reduced, **loss_dict_reduced)
 
         # checkpointing and testing
-        if cfg.evaluation.eval_period_iterations > 0 and (iteration + 1) % cfg.evaluation.eval_period_iterations == 0:
-            do_test(cfg, model, f"training_{iteration}")
-            torch.cuda.synchronize()
+        #if cfg.evaluation.eval_period_iterations > 0 and (iteration + 1) % cfg.evaluation.eval_period_iterations == 0:
+            #do_test(cfg, model, f"training_{iteration}")
+            #torch.cuda.synchronize()
         periodic_checkpointer.step(iteration)
 
         iteration = iteration + 1
@@ -300,7 +300,9 @@ def main(args):
     model = SSLMetaArch(cfg).to(device)
 
     model.prepare_for_distributed_training()
-    print_model_layers_status(model)
+    #print_model_layers_status(model.student)
+    
+
     if args.eval_only:
         iteration = (
             FSDPCheckpointer(model, save_dir=cfg.train.output_dir)
