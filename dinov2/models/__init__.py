@@ -28,7 +28,56 @@ def split_qkv_weights(state_dict, layer_name):
     state_dict[layer_name.replace("qkv", "v_proj")] = v_weight
 
 
-def build_model(args, only_teacher=False, img_size=224):
+def convert_uni_to_vit(model, block_group_size=6):
+    state_dict = model.state_dict()
+
+    # Modify the state_dict keys
+    new_state_dict = {}
+    for layer_name in state_dict.keys():
+        parts = layer_name.split(".")
+        if parts[0] == "blocks":
+            # Extract the block index
+            block_idx = int(parts[1])
+
+            # Calculate the new group and subgroup
+            new_group = block_idx // block_group_size  # integer division
+
+            # Construct the new layer name by inserting the subgroup into the block index
+            new_layer_name = f"blocks.{new_group}.{block_idx}.{'.'.join(parts[2:])}"
+
+            # Add the new layer name to the new_state_dict
+            new_state_dict[new_layer_name] = state_dict[layer_name]
+        else:
+            new_state_dict[layer_name] = state_dict[layer_name]
+
+    # Split qkv weights and update the new_state_dict
+    for layer_name in list(new_state_dict.keys()):
+        if "attn.qkv" in layer_name:
+            split_qkv_weights(new_state_dict, layer_name)
+
+    return new_state_dict
+
+
+def load_weights(student, teacher, args):
+    # Load pretrained weights for both student and teacher models
+    if args.pretrained_weights == "uni":
+        model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
+
+        # Convert the model from uni to vit
+        new_state_dict = convert_uni_to_vit(model)
+
+        # Load the modified state_dict into the student and teacher models
+        student.load_state_dict(new_state_dict, strict=False)
+        teacher.load_state_dict(new_state_dict, strict=False)
+    elif args.pretrained_weights == "prism":
+        model = AutoModel.from_pretrained("paige-ai/Prism", trust_remote_code=True)
+
+    student = explora(student)
+    teacher = explora(teacher, freeze=False)
+    return student, teacher
+
+
+def build_architecture_student_teacher(args, img_size):
     args.arch = args.arch.removesuffix("_memeff")
     if "vit" in args.arch:
         vit_kwargs = dict(
@@ -45,11 +94,6 @@ def build_model(args, only_teacher=False, img_size=224):
             interpolate_antialias=args.interpolate_antialias,
         )
         teacher = vits.__dict__[args.arch](**vit_kwargs)
-        if only_teacher:
-            # Load pretrained weights for the teacher model
-            model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
-            teacher.load_state_dict(model.state_dict(), strict=False)
-            return teacher, teacher.embed_dim
 
         student = vits.__dict__[args.arch](
             **vit_kwargs,
@@ -57,75 +101,46 @@ def build_model(args, only_teacher=False, img_size=224):
             drop_path_uniform=args.drop_path_uniform,
         )
         embed_dim = student.embed_dim
-
-        # Load pretrained weights for both student and teacher models
-        model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
-                 # Forward a 224x224 empty image into the student network
-        # import torchvision.transforms as transforms
-
-        # image_path = "/idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered/B_rep1_patch0000.tiff"
-        # image = Image.open(image_path).convert("RGB")
-
-        # Define the transformation
-        # transform = transforms.Compose(
-        #     [
-        #         transforms.Resize((224, 224)),
-        #         transforms.ToTensor(),
-        #     ]
-        # )
-
-        # Apply the transformation to the image
-        # empty_image = transform(image).unsqueeze(0)
-
-        # with torch.no_grad():
-        #     test_QKV = model(empty_image)
-            
-        state_dict = model.state_dict()
-
-        # Modify the state_dict keys
-        block_group_size = 6  # Example value, adjust as needed
-        new_state_dict = {}
-        for layer_name in state_dict.keys():
-            parts = layer_name.split('.')
-            if parts[0] == 'blocks':
-                # Extract the block index
-                block_idx = int(parts[1])
-
-                # Calculate the new group and subgroup
-                new_group = block_idx // block_group_size  # integer division
-
-                # Construct the new layer name by inserting the subgroup into the block index
-                new_layer_name = f"blocks.{new_group}.{block_idx}.{'.'.join(parts[2:])}"
-
-                # Add the new layer name to the new_state_dict
-                new_state_dict[new_layer_name] = state_dict[layer_name]
-            else:
-                new_state_dict[layer_name] = state_dict[layer_name]
+    return student, teacher, embed_dim
 
 
-        # Split qkv weights and update the new_state_dict
-        for layer_name in list(new_state_dict.keys()):
-            if "attn.qkv" in layer_name:
-                split_qkv_weights(new_state_dict, layer_name)
+def build_vit_architecture(args, img_size=224):
+    args.arch = args.arch.removesuffix("_memeff")
+    if "vit" in args.arch:
+        vit_kwargs = dict(
+            img_size=img_size,
+            patch_size=args.patch_size,
+            init_values=args.layerscale,
+            ffn_layer=args.ffn_layer,
+            block_chunks=args.block_chunks,
+            qkv_bias=args.qkv_bias,
+            proj_bias=args.proj_bias,
+            ffn_bias=args.ffn_bias,
+            num_register_tokens=args.num_register_tokens,
+            interpolate_offset=args.interpolate_offset,
+            interpolate_antialias=args.interpolate_antialias,
+        )
+        model = vits.__dict__[args.arch](**vit_kwargs)
+
+    return model
 
 
-        # Load the modified state_dict into the student and teacher models
-        student.load_state_dict(new_state_dict, strict=False)
-        teacher.load_state_dict(new_state_dict, strict=False)
+from transformers import AutoModel
 
-        # with torch.no_grad():
-        #     test = student(empty_image)
-        #     print(torch._euclidean_dist(test_QKV, test)/ test.numel())
-        student = explora(student)
-        teacher = explora(teacher,freeze=False)
 
-        logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
+def build_model(args, img_size=224):
+
+    student, teacher, embed_dim = build_architecture_student_teacher(args, img_size)
+
+    student, teacher = load_weights(student, teacher, args)
+
+    logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
 
     return student, teacher, embed_dim
 
 
 def build_model_from_cfg(cfg, only_teacher=False):
-    return build_model(cfg.student, only_teacher=only_teacher, img_size=cfg.crops.global_crops_size)
+    return build_model(cfg.student, img_size=cfg.crops.global_crops_size)
 
 from peft import LoraModel, LoraConfig
 
@@ -154,4 +169,3 @@ def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
             else:
                 param.requires_grad = True
     return model
- 

@@ -8,7 +8,7 @@ import logging
 
 import peft
 import torch
-from torch import nn
+from torch import le, nn
 
 from dinov2.loss import DINOLoss, iBOTPatchLoss, KoLeoLoss
 from dinov2.models import build_model_from_cfg
@@ -28,12 +28,13 @@ import timm
 
 logger = logging.getLogger("dinov2")
 
+from transformers import AutoModel
 
 class SSLMetaArch(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        self.fp16_scaler = ShardedGradScaler() if cfg.compute_precision.grad_scaler else None
+        self.scaler = torch.cuda.amp.GradScaler()
 
         student_model_dict = dict()
         teacher_model_dict = dict()
@@ -46,7 +47,7 @@ class SSLMetaArch(nn.Module):
         if cfg.student.pretrained_weights:
             chkpt = torch.load(cfg.student.pretrained_weights)
             logger.info(f"OPTIONS -- pretrained weights: loading from {cfg.student.pretrained_weights}")
-            student_backbone.load_state_dict(chkpt["model"], strict=False)
+            student_backbone.load_state_dict(chkpt["STmodel"], strict=False)
 
         self.embed_dim = embed_dim
         self.dino_out_dim = cfg.dino.head_n_prototypes
@@ -120,33 +121,35 @@ class SSLMetaArch(nn.Module):
         for p in self.teacher.parameters():
             p.requires_grad = False
 
-
-    
         logger.info(f"Student and Teacher are built: they are both {cfg.student.arch} network.")
 
     def forward(self, inputs):
         raise NotImplementedError
 
     def backprop_loss(self, loss):
-        if self.fp16_scaler is not None:
-            self.fp16_scaler.scale(loss).backward()
-        else:
-            loss.backward()
+        self.scaler.scale(loss).backward()
 
     def forward_backward(self, images, teacher_temp):
         n_global_crops = 2
         assert n_global_crops == 2
         n_local_crops = self.cfg.crops.local_crops_number
+        global_crops = images["collated_global_crops"]
+        local_crops = images["collated_local_crops"]
 
-        global_crops = images["collated_global_crops"].cuda(non_blocking=True)
-        local_crops = images["collated_local_crops"].cuda(non_blocking=True)
+        masks = images["collated_masks"]
+        mask_indices_list = images["mask_indices_list"]
+        n_masked_patches_tensor = images["n_masked_patches"]
+        masks_weight = images["masks_weight"]
 
-        masks = images["collated_masks"].cuda(non_blocking=True)
-        mask_indices_list = images["mask_indices_list"].cuda(non_blocking=True)
-        n_masked_patches_tensor = images["n_masked_patches"].cuda(non_blocking=True)
+        if torch.cuda.is_available():
+            global_crops = global_crops.cuda(non_blocking=True)
+            local_crops = local_crops.cuda(non_blocking=True)
+            masks = masks.cuda(non_blocking=True)
+            mask_indices_list = mask_indices_list.cuda(non_blocking=True)
+            n_masked_patches_tensor = n_masked_patches_tensor.cuda(non_blocking=True)
+            masks_weight = masks_weight.cuda(non_blocking=True)
         n_masked_patches = mask_indices_list.shape[0]
         upperbound = images["upperbound"]
-        masks_weight = images["masks_weight"].cuda(non_blocking=True)
 
         n_local_crops_loss_terms = max(n_local_crops * n_global_crops, 1)
         n_global_crops_loss_terms = (n_global_crops - 1) * n_global_crops
@@ -345,7 +348,7 @@ class SSLMetaArch(nn.Module):
 
         self.backprop_loss(loss_accumulator)
 
-        self.fsdp_synchronize_streams()
+        # self.fsdp_synchronize_streams()
 
         return loss_dict
 
@@ -362,10 +365,11 @@ class SSLMetaArch(nn.Module):
         teacher_param_list = []
         with torch.no_grad():
             for k in self.student.keys():
-                for ms, mt in zip(get_fsdp_modules(self.student[k]), get_fsdp_modules(self.teacher[k])):
-                    student_param_list += ms.params
-                    teacher_param_list += mt.params
+                for ms, mt in zip(self.student[k].parameters(), self.teacher[k].parameters()):
+                    student_param_list.append(ms)
+                    teacher_param_list.append(mt)
             torch._foreach_mul_(teacher_param_list, m)
+
             torch._foreach_add_(teacher_param_list, student_param_list, alpha=1 - m)
 
     def train(self):
@@ -400,7 +404,6 @@ class SSLMetaArch(nn.Module):
 
             student_model_cfg = self.cfg.compute_precision.student[k]
             self.student[k] = get_fsdp_wrapper(student_model_cfg, modules_to_wrap={nn.Linear,peft.tuners.lora.LoraLayer})(self.student[k])
-            
+
             teacher_model_cfg = self.cfg.compute_precision.teacher[k]
             self.teacher[k] = get_fsdp_wrapper(teacher_model_cfg, modules_to_wrap={nn.Linear,peft.tuners.lora.LoraLayer})(self.teacher[k])
-
