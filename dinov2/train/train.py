@@ -28,7 +28,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 def get_args_parser(add_help: bool = True):
     parser = argparse.ArgumentParser("DINOv2 training", add_help=add_help)
-    parser.add_argument("--config-file", default="vitl16_short", metavar="FILE", help="path to config file")
+    parser.add_argument("--config-file", default="ssl_default_config", metavar="FILE", help="path to config file")
     parser.add_argument(
         "--no-resume",
         action="store_true",

@@ -5,6 +5,7 @@
 
 import logging
 from re import S
+from cv2 import log
 from jax import config
 from numpy import number
 import timm
@@ -71,9 +72,11 @@ def load_weights(student, teacher, args):
         teacher.load_state_dict(new_state_dict, strict=False)
     elif args.pretrained_weights == "prism":
         model = AutoModel.from_pretrained("paige-ai/Prism", trust_remote_code=True)
+    else:
+        student.load_state_dict(torch.load(args.pretrained_weights))
+        teacher.load_state_dict(torch.load(args.pretrained_weights))
 
-    student = explora(student)
-    teacher = explora(teacher, freeze=False)
+        
     return student, teacher
 
 
@@ -131,9 +134,10 @@ from transformers import AutoModel
 def build_model(args, img_size=224):
 
     student, teacher, embed_dim = build_architecture_student_teacher(args, img_size)
-
-    student, teacher = load_weights(student, teacher, args)
-
+    if hasattr(args, 'pretrained_weights'):
+        student, teacher = load_weights(student, teacher, args)
+    if hasattr(args, 'train_strategy'):
+        train_strategy(student,teacher,args)
     logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
 
     return student, teacher, embed_dim
@@ -142,6 +146,12 @@ def build_model(args, img_size=224):
 def build_model_from_cfg(cfg, only_teacher=False):
     return build_model(cfg.student, img_size=cfg.crops.global_crops_size)
 
+def train_strategy(student,teacher, args):
+    if args.train_strategy == "explora":
+        student = explora(student,num_blocks=24, number_of_unfreezed_blocks=1)
+        teacher = explora(teacher,freeze = True,num_blocks=24, number_of_unfreezed_blocks=1)
+        logger.info(f"OPTIONS -- train_strategy : explora")
+    
 from peft import LoraModel, LoraConfig
 
 
@@ -168,4 +178,5 @@ def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
                     param.requires_grad = True
             else:
                 param.requires_grad = True
+
     return model
