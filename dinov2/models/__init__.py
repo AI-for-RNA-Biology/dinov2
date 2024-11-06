@@ -155,15 +155,13 @@ def train_strategy(student,teacher, args):
 from peft import LoraModel, LoraConfig
 
 
-def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
-    #print(model)
-
+def explora(model, freeze=True, num_blocks=24, number_of_unfreezed_blocks=1):
     config = LoraConfig(
         r=64,  # The rank of the low-rank adaptation matrices
         target_modules=["q_proj", "v_proj"],
-        layers_to_transform=range(0,num_blocks - number_of_unfreezed_blocks),
+        layers_to_transform=range(0, num_blocks - number_of_unfreezed_blocks),
     )
-    model = LoraModel(model, config,"default")
+    model = LoraModel(model, config, "default")
     if freeze:
         for name, param in model.named_parameters():
             if "blocks" in name:
@@ -178,5 +176,4 @@ def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
                     param.requires_grad = True
             else:
                 param.requires_grad = True
-
     return model

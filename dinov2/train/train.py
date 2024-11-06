@@ -9,6 +9,15 @@ import logging
 import math
 import os
 from functools import partial
+import torchvision
+import warnings
+import torchvision
+
+# Disable torchvision beta transforms warning
+torchvision.disable_beta_transforms_warning()
+
+# Ignore xFormers availability warnings
+warnings.filterwarnings("ignore", message="xFormers is available")
 
 from fvcore.common.checkpoint import PeriodicCheckpointer
 import torch
@@ -23,6 +32,7 @@ from dinov2.utils.utils import CosineScheduler
 from dinov2.train.ssl_meta_arch import SSLMetaArch
 
 torch.backends.cuda.matmul.allow_tf32 = True  # PyTorch 1.12 sets this to False by default
+
 logger = logging.getLogger("dinov2")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -247,7 +257,8 @@ def do_train(cfg, model, resume=False):
             # compute losses
 
             optimizer.zero_grad(set_to_none=True)
-            loss_dict = model.forward_backward(data, teacher_temp=teacher_temp)
+            with torch.cuda.amp.autocast():
+                loss_dict = model.forward_backward(data, teacher_temp=teacher_temp)
 
             # clip gradients
 
@@ -262,6 +273,7 @@ def do_train(cfg, model, resume=False):
                 if cfg.optim.clip_grad:
                     for v in model.student.values():
                         v.clip_grad_norm_(cfg.optim.clip_grad)
+                loss_dict["total_loss"].backward()
                 optimizer.step()
 
             # perform teacher EMA update
@@ -326,8 +338,6 @@ def main(args):
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
     model.prepare_for_distributed_training()
 
-    #
-    # logger.info("Model:\n{}".format(model))
     if args.eval_only:
         iteration = (
             FSDPCheckpointer(model, save_dir=cfg.train.output_dir)
@@ -339,7 +349,6 @@ def main(args):
 
     do_train(cfg, model, resume=not args.no_resume)
 
-
 if __name__ == "__main__":
-    args = get_args_parser(add_help=True).parse_args()
+    args = get_args_parser().parse_args()
     main(args)
