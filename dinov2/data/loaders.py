@@ -7,6 +7,7 @@ import logging
 from enum import Enum
 from typing import Any, Callable, List, Optional, TypeVar
 
+from numpy import double
 import torch
 from torch.utils.data import Sampler
 
@@ -69,8 +70,12 @@ import os
 import pandas as pd
 from typing import Callable, Optional
 import shutil
+import random
+
+
 def make_dataset(
-    train_data_path: str,
+    data_path: str,
+    split: double,
     transform: Optional[Callable] = None,
     target_transform: Optional[Callable] = None,
 ):
@@ -78,7 +83,8 @@ def make_dataset(
     Creates a dataset with the specified parameters.
 
     Args:
-        dataset_str: A dataset string description (e.g. ImageNet:split=TRAIN).
+        data_path: Path to the dataset.
+        split: The dataset split to use ("train" or "test").
         transform: A transform to apply to images.
         target_transform: A transform to apply to targets.
 
@@ -86,17 +92,19 @@ def make_dataset(
         The created dataset.
     """
 
-    dataset = HistopathologicalDataset(train_data_path,transform=transform)
+    images_files = os.listdir(data_path)
+    random.shuffle(images_files)
 
-    logger.info(f"# of dataset samples: {len(dataset):,d}")
+    train_images = images_files[: int(len(images_files) * split)]
+    test_images = images_files[int(len(images_files) * split) :]
 
-    # Aggregated datasets do not expose (yet) these attributes, so add them.
-    if not hasattr(dataset, "transform"):
-        setattr(dataset, "transform", transform)
-    if not hasattr(dataset, "target_transform"):
-        setattr(dataset, "target_transform", target_transform)
+    train_dataset = HistopathologicalDataset(data_path, train_images, transform=transform)
+    test_dataset = HistopathologicalDataset(data_path, test_images, transform=transform)
 
-    return dataset
+    logger.info(f"# of training samples: {len(train_dataset):,d}")
+    logger.info(f"# of testing samples: {len(test_dataset):,d}")
+
+    return train_dataset, test_dataset
 
 
 def _make_sampler(

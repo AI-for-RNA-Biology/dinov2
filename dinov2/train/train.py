@@ -2,7 +2,8 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
-from dinov2.fsdp import FSDPCheckpointer, MixedPrecisionCheckpointer
+from dinov2.data.samplers import EpochSampler
+from dinov2.fsdp import FSDPCheckpointer
 import argparse
 import logging
 import math
@@ -116,6 +117,7 @@ def apply_optim_scheduler(optimizer, lr, wd, last_layer_lr):
         param_group["weight_decay"] = wd * wd_multiplier
         param_group["lr"] = (last_layer_lr if is_last_layer else lr) * lr_multiplier
 
+
 def do_test(cfg, model, iteration):
     new_state_dict = model.teacher.state_dict()
 
@@ -127,23 +129,23 @@ def do_test(cfg, model, iteration):
         teacher_ckp_path = os.path.join(eval_dir, "teacher_checkpoint.pth")
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
 
+
 def do_train(cfg, model, resume=False):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model.to(device)
     model.train()
     inputs_dtype = torch.half
+    fp16_scaler = model.fp16_scaler  # for mixed precision training
+
+    start_iter = 0
     # setup data preprocessing
+
     img_size = cfg.crops.global_crops_size
     patch_size = cfg.student.patch_size
     n_tokens = (img_size // patch_size) ** 2
-    # training loop
-    start_iter = 0
-    iteration = start_iter
-
     mask_generator = MaskingGenerator(
         input_size=(img_size // patch_size, img_size // patch_size),
         max_num_patches=0.5 * img_size // patch_size * img_size // patch_size,
     )
+
     data_transform = DataAugmentationDINO(
         cfg.crops.global_crops_scale,
         cfg.crops.local_crops_scale,
@@ -161,22 +163,43 @@ def do_train(cfg, model, resume=False):
         dtype=inputs_dtype,
     )
 
-    # setup data loader
-    dataset = make_dataset(train_data_path=cfg.train.data_path, transform=data_transform)
+    # setup data loaders
+
+    train_dataset, test_dataset = make_dataset(
+        data_path=cfg.train.data_path,
+        split=0.9,
+        transform=data_transform,
+        target_transform=lambda _: (),
+    )
+
     sampler_type = SamplerType.EPOCH
-    data_loader = make_data_loader(
-        dataset=dataset,
+    train_data_loader = make_data_loader(
+        dataset=train_dataset,
         batch_size=cfg.train.batch_size_per_gpu,
         num_workers=cfg.train.num_workers,
         shuffle=True,
-        seed=start_iter,
+        seed=start_iter,  # TODO: Fix this -- cfg.train.seed
         sampler_type=sampler_type,
-        sampler_advance=0,
+        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size_per_gpu,
         drop_last=True,
         collate_fn=collate_fn,
     )
 
+    test_data_loader = make_data_loader(
+        dataset=test_dataset,
+        batch_size=cfg.train.batch_size_per_gpu,
+        num_workers=cfg.train.num_workers,
+        shuffle=False,
+        seed=start_iter,  # TODO: Fix this -- cfg.train.seed
+        sampler_type=sampler_type,
+        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size_per_gpu,
+        drop_last=True,
+        collate_fn=collate_fn,
+    )
+    epoch_length = len(train_data_loader)
+    # training loop
     # setup optimizer
+
     optimizer = build_optimizer(cfg, model.get_params_groups())
     (
         lr_schedule,
@@ -184,105 +207,130 @@ def do_train(cfg, model, resume=False):
         momentum_schedule,
         teacher_temp_schedule,
         last_layer_lr_schedule,
-    ) = build_schedulers(cfg, epoch_length=len(data_loader))
+    ) = build_schedulers(cfg, epoch_length)
 
     # checkpointer
-    checkpointer = MixedPrecisionCheckpointer(
-        model,
-        save_dir=cfg.train.output_dir,
-        save_to_disk=distributed.is_main_process(),
-    )
+    checkpointer = FSDPCheckpointer(model, cfg.train.output_dir, optimizer=optimizer, save_to_disk=True)
 
-    epoch_length = len(data_loader)
     max_iter = cfg.optim.epochs * epoch_length
 
     periodic_checkpointer = PeriodicCheckpointer(
         checkpointer,
-        period=3 * epoch_length,
+        period=epoch_length,
         max_iter=max_iter,
         max_to_keep=3,
     )
+
+    iteration = start_iter
+    epoch = 0
 
     logger.info("Starting training from iteration {}".format(start_iter))
     metrics_file = os.path.join(cfg.train.output_dir, "training_metrics.json")
     metric_logger = MetricLogger(delimiter="  ", output_file=metrics_file)
     header = "Training"
+    while iteration < max_iter:
+        epoch_losses = []
+        for data in metric_logger.log_every(train_data_loader, print_freq=10, header=header):
+            current_batch_size = data["collated_global_crops"].shape[0] / 2
+            if iteration >= max_iter:
+                break
 
-    for data in metric_logger.log_every(
-        data_loader,
-        10,
-        header,
-        max_iter,
-        start_iter,
-    ):
-        current_batch_size = data["collated_global_crops"].shape[0] / 2
-        if iteration > max_iter:
-            return
+            # apply schedules
 
-        # apply schedules
-        lr = lr_schedule[iteration]
-        wd = wd_schedule[iteration]
-        mom = momentum_schedule[iteration]
-        teacher_temp = teacher_temp_schedule[iteration]
-        last_layer_lr = last_layer_lr_schedule[iteration]
-        apply_optim_scheduler(optimizer, lr, wd, last_layer_lr)
+            lr = lr_schedule[iteration]
+            wd = wd_schedule[iteration]
+            mom = momentum_schedule[iteration]
+            teacher_temp = teacher_temp_schedule[iteration]
+            last_layer_lr = last_layer_lr_schedule[iteration]
+            apply_optim_scheduler(optimizer, lr, wd, last_layer_lr)
 
-        # move data to device
-        data = {k: v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v for k, v in data.items()}
+            # compute losses
 
-        # compute losses
-        optimizer.zero_grad(set_to_none=True)
-
-        # Use autocast for mixed precision
-        with torch.cuda.amp.autocast():
+            optimizer.zero_grad(set_to_none=True)
             loss_dict = model.forward_backward(data, teacher_temp=teacher_temp)
 
-        # perform teacher EMA update
-        model.update_teacher(mom)
+            # clip gradients
 
-        # logging
-        if distributed.get_global_size() > 1:
-            for v in loss_dict.values():
-                torch.distributed.all_reduce(v)
-        loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
+            if fp16_scaler is not None:
+                if cfg.optim.clip_grad:
+                    fp16_scaler.unscale_(optimizer)
+                    for v in model.student.values():
+                        v.clip_grad_norm_(cfg.optim.clip_grad)
+                fp16_scaler.step(optimizer)
+                fp16_scaler.update()
+            else:
+                if cfg.optim.clip_grad:
+                    for v in model.student.values():
+                        v.clip_grad_norm_(cfg.optim.clip_grad)
+                optimizer.step()
 
-        if math.isnan(sum(loss_dict_reduced.values())):
-            logger.info("NaN detected")
-            raise AssertionError
-        losses_reduced = sum(loss for loss in loss_dict_reduced.values())
+            # perform teacher EMA update
 
-        metric_logger.update(lr=lr)
-        metric_logger.update(wd=wd)
-        metric_logger.update(mom=mom)
-        metric_logger.update(last_layer_lr=last_layer_lr)
-        metric_logger.update(current_batch_size=current_batch_size)
-        metric_logger.update(total_loss=losses_reduced, **loss_dict_reduced)
+            model.update_teacher(mom)
+
+            # logging
+
+            if distributed.get_global_size() > 1:
+                for v in loss_dict.values():
+                    torch.distributed.all_reduce(v)
+            loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
+
+            if math.isnan(sum(loss_dict_reduced.values())):
+                logger.info("NaN detected")
+                raise AssertionError
+            losses_reduced = sum(loss for loss in loss_dict_reduced.values())
+
+            metric_logger.update(lr=lr)
+            metric_logger.update(wd=wd)
+            metric_logger.update(mom=mom)
+            metric_logger.update(last_layer_lr=last_layer_lr)
+            metric_logger.update(current_batch_size=current_batch_size)
+            metric_logger.update(total_loss=losses_reduced, **loss_dict_reduced)
+
+            epoch_losses.append(losses_reduced)
+            iteration += 1
+
+        avg_epoch_loss = sum(epoch_losses) / len(epoch_losses)
+        periodic_checkpointer.step(iteration, avg_epoch_loss)
+        logger.info("Epoch {} done. Average training loss: {:.4f}".format(epoch, avg_epoch_loss))
+
+        # test loop
+        model.eval()
+        test_losses = []
+        with torch.no_grad():
+            for data in test_data_loader:
+                loss_dict = model(data)
+                if distributed.get_global_size() > 1:
+                    for v in loss_dict.values():
+                        torch.distributed.all_reduce(v)
+                loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
+                test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
+
+        avg_test_loss = sum(test_losses) / len(test_losses)
+        logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
+        model.train()
 
         if cfg.evaluation.eval_period_iterations > 0 and (iteration + 1) % cfg.evaluation.eval_period_iterations == 0:
             do_test(cfg, model, f"training_{iteration}")
-        periodic_checkpointer.step(iteration)
+            torch.cuda.synchronize()
 
-        iteration = iteration + 1
+        epoch += 1
 
     metric_logger.synchronize_between_processes()
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
-def print_model_layers_status(model):
-    for name, param in model.named_parameters():
-        status = "Frozen" if not param.requires_grad else "Trainable"
-        print(f"Layer: {name} | Status: {status}")
 
 def main(args):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cfg = setup(args)
 
-    model = SSLMetaArch(cfg).to(device).half()
+    model = SSLMetaArch(cfg).to(torch.device("cuda"))
+    model.prepare_for_distributed_training()
 
-    # print_model_layers_status(model.student)
-
+    #
+    # logger.info("Model:\n{}".format(model))
     if args.eval_only:
         iteration = (
-            MixedPrecisionCheckpointer(model, save_dir=cfg.train.output_dir)
+            FSDPCheckpointer(model, save_dir=cfg.train.output_dir)
             .resume_or_load(cfg.MODEL.WEIGHTS, resume=not args.no_resume)
             .get("iteration", -1)
             + 1
@@ -290,6 +338,7 @@ def main(args):
         return do_test(cfg, model, f"manual_{iteration}")
 
     do_train(cfg, model, resume=not args.no_resume)
+
 
 if __name__ == "__main__":
     args = get_args_parser(add_help=True).parse_args()

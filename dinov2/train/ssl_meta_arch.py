@@ -34,7 +34,8 @@ class SSLMetaArch(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        self.scaler = torch.cuda.amp.GradScaler()
+        self.fp16_scaler = ShardedGradScaler() if cfg.compute_precision.grad_scaler else None
+
 
         student_model_dict = dict()
         teacher_model_dict = dict()
@@ -124,7 +125,10 @@ class SSLMetaArch(nn.Module):
         raise NotImplementedError
 
     def backprop_loss(self, loss):
-        self.scaler.scale(loss).backward()
+        if self.fp16_scaler is not None:
+            self.fp16_scaler.scale(loss).backward()
+        else:
+            loss.backward()
 
     def forward_backward(self, images, teacher_temp):
         n_global_crops = 2

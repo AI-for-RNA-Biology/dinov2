@@ -41,9 +41,10 @@ def get_fsdp_wrapper(model_cfg, modules_to_wrap=set()):
     sharding_strategy_config = sharding_strategy_dict[model_cfg.sharding_strategy]
 
     local_rank = distributed.get_local_rank()
+
     fsdp_wrapper = partial(
         FSDP,
-        sharding_strategy=ShardingStrategy.NO_SHARD,
+        sharding_strategy=sharding_strategy_config,
         mixed_precision=mixed_precision_config,
         device_id=local_rank,
         sync_module_states=True,
@@ -79,78 +80,8 @@ def reshard_fsdp_model(x):
 
 def rankstr():
     return f"rank_{distributed.get_global_rank()}"
-import copy
 
-class MixedPrecisionCheckpointer(Checkpointer):
-    def save(self, name: str, **kwargs: Any) -> None:
-        """
-        Dump model and checkpointables to a file.
 
-        Args:
-            name (str): name of the file.
-            kwargs (dict): extra arbitrary data to save.
-        """
-        if not self.save_dir or not self.save_to_disk:
-            return
-
-        data = {}
-        lora = self.model.student.backbone
-
-        # Merge and unload the LoRA model
-        data["model"] = copy.deepcopy(lora).merge_and_unload().state_dict()
-        data["STmodel"] = self.model.state_dict()
-
-        for key, obj in self.checkpointables.items():
-            data[key] = obj.state_dict()
-        data.update(kwargs)
-
-        basename = f"{name}.pth"
-        save_file = os.path.join(self.save_dir, basename)
-        assert os.path.basename(save_file) == basename, basename
-        self.logger.info("Saving checkpoint to {}".format(save_file))
-
-        # Save the data to the file
-        torch.save(data, save_file)
-
-    def load(self, *args, **kwargs):
-        return super().load(*args, **kwargs)
-
-    def has_checkpoint(self) -> bool:
-        """
-        Returns:
-            bool: whether a checkpoint exists in the target directory.
-        """
-        save_file = os.path.join(self.save_dir, f"last_checkpoint.{rankstr()}")
-        return self.path_manager.exists(save_file)
-
-    def get_checkpoint_file(self) -> str:
-        """
-        Returns:
-            str: The latest checkpoint file in target directory.
-        """
-        save_file = os.path.join(self.save_dir, f"last_checkpoint.{rankstr()}")
-        try:
-            with self.path_manager.open(save_file, "r") as f:
-                last_saved = f.read().strip()
-        except IOError:
-            # if file doesn't exist, maybe because it has just been
-            # deleted by a separate process
-            return ""
-        return os.path.join(self.save_dir, last_saved)
-
-    def tag_last_checkpoint(self, last_filename_basename: str) -> None:
-        """
-        Tag the last checkpoint.
-
-        Args:
-            last_filename_basename (str): the basename of the last filename.
-        """
-        if distributed.is_enabled():
-            torch.distributed.barrier()
-        save_file = os.path.join(self.save_dir, f"last_checkpoint.{rankstr()}")
-        with self.path_manager.open(save_file, "w") as f:
-            f.write(last_filename_basename)
-            
 class FSDPCheckpointer(Checkpointer):
     def save(self, name: str, **kwargs: Any) -> None:
         """
@@ -164,18 +95,10 @@ class FSDPCheckpointer(Checkpointer):
             return
 
         data = {}
-        lora = self.model.student.backbone
+        with FSDP.state_dict_type(self.model, StateDictType.LOCAL_STATE_DICT):
+            data["model"] = self.model.state_dict()
 
-        # Unwrap the model from FSDP if it is wrapped
-        if isinstance(lora, FSDP):
-            lora = lora.module
-
-        # Merge and unload the LoRA model
-        merged_state_dict = lora.merge_and_unload().state_dict()
-
-        data["model"] = merged_state_dict
-        data["STmodel"] = self.model.state_dict()
-
+        # data["model"] = self.model.state_dict()
         for key, obj in self.checkpointables.items():
             data[key] = obj.state_dict()
         data.update(kwargs)
@@ -184,9 +107,9 @@ class FSDPCheckpointer(Checkpointer):
         save_file = os.path.join(self.save_dir, basename)
         assert os.path.basename(save_file) == basename, basename
         self.logger.info("Saving checkpoint to {}".format(save_file))
-
-        # Save the data to the file
-        torch.save(data, save_file)
+        with self.path_manager.open(save_file, "wb") as f:
+            torch.save(data, f)
+        self.tag_last_checkpoint(basename)
 
     def load(self, *args, **kwargs):
         with FSDP.state_dict_type(self.model, StateDictType.LOCAL_STATE_DICT):
@@ -229,3 +152,6 @@ class FSDPCheckpointer(Checkpointer):
         save_file = os.path.join(self.save_dir, f"last_checkpoint.{rankstr()}")
         with self.path_manager.open(save_file, "w") as f:
             f.write(last_filename_basename)  # pyre-ignore
+
+
+ShardedGradScaler = ShardedGradScaler

@@ -181,7 +181,7 @@ class _TorchDistributedEnvironment:
     def _set_from_slurm_env(self):
         # logger.info("Initialization from Slurm environment")
         job_id = int(os.environ["SLURM_JOB_ID"])
-        node_count = int(os.environ["SLURM_JOB_NUM_NODES"])
+        node_count = int(1)
         nodes = _parse_slurm_node_list(os.environ["SLURM_JOB_NODELIST"])
         assert len(nodes) == node_count
 
