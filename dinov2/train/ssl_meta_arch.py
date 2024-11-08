@@ -10,6 +10,7 @@ import peft
 import torch
 from torch import le, nn
 
+from dinov2 import loss
 from dinov2.loss import DINOLoss, iBOTPatchLoss, KoLeoLoss
 from dinov2.models import build_model_from_cfg
 from dinov2.layers import DINOHead
@@ -36,7 +37,6 @@ class SSLMetaArch(nn.Module):
         self.cfg = cfg
         self.fp16_scaler = ShardedGradScaler() if cfg.compute_precision.grad_scaler else None
 
-
         student_model_dict = dict()
         teacher_model_dict = dict()
 
@@ -44,8 +44,6 @@ class SSLMetaArch(nn.Module):
         student_model_dict["backbone"] = student_backbone
         teacher_model_dict["backbone"] = teacher_backbone
         logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
-
-
 
         self.embed_dim = embed_dim
         self.dino_out_dim = cfg.dino.head_n_prototypes
@@ -130,7 +128,7 @@ class SSLMetaArch(nn.Module):
         else:
             loss.backward()
 
-    def forward_backward(self, images, teacher_temp):
+    def forward_dinov2(self, images, teacher_temp):
         n_global_crops = 2
         assert n_global_crops == 2
         n_local_crops = self.cfg.crops.local_crops_number
@@ -346,7 +344,10 @@ class SSLMetaArch(nn.Module):
 
             # accumulate loss
             loss_accumulator += self.ibot_loss_weight * ibot_patch_loss
+            return loss_dict, loss_accumulator
 
+    def forward_backward(self, images, teacher_temp):
+        loss_dict, loss_accumulator = self.forward_dinov2(images, teacher_temp)
         self.backprop_loss(loss_accumulator)
 
         # self.fsdp_synchronize_streams()
@@ -374,7 +375,11 @@ class SSLMetaArch(nn.Module):
             torch._foreach_add_(teacher_param_list, student_param_list, alpha=1 - m)
 
     def train(self):
-        super().train()
+        self.student.train()
+        self.teacher.eval()
+
+    def eval(self):
+        self.student.eval()
         self.teacher.eval()
 
     def get_maybe_fused_params_for_submodel(self, m):

@@ -74,11 +74,11 @@ def build_optimizer(cfg, params_groups):
 def build_schedulers(cfg, epoch_length):
 
     lr = dict(
-        base_value=cfg.optim["lr"],
-        final_value=cfg.optim["min_lr"],
+        base_value=0.0001,
+        final_value=0.0001,
         total_iters=cfg.optim["epochs"] * epoch_length,
         warmup_iters=cfg.optim["warmup_epochs"] * epoch_length,
-        start_warmup_value=0,
+        start_warmup_value=0.0001,
     )
     wd = dict(
         base_value=cfg.optim["weight_decay"],
@@ -126,6 +126,20 @@ def apply_optim_scheduler(optimizer, lr, wd, last_layer_lr):
         wd_multiplier = param_group["wd_multiplier"]
         param_group["weight_decay"] = wd * wd_multiplier
         param_group["lr"] = (last_layer_lr if is_last_layer else lr) * lr_multiplier
+
+import torch
+from torch.nn import Module
+
+
+def remove_fsdp_wrappers(module):
+    # Recursively traverse the model to find and replace FSDP-wrapped modules
+    for name, child in module.named_children():
+        # Check if the child module is FSDP-wrapped
+        if isinstance(child, torch.distributed.fsdp.FullyShardedDataParallel):
+            # Replace with the underlying module
+            setattr(module, name, child._fsdp_wrapped_module)
+            # Recur for nested modules
+        remove_fsdp_wrappers(child)
 
 
 def do_test(cfg, model, iteration):
@@ -233,11 +247,15 @@ def do_train(cfg, model, resume=False):
 
     iteration = start_iter
     epoch = 0
-
+    last_average_test_loss = math.inf
     logger.info("Starting training from iteration {}".format(start_iter))
     metrics_file = os.path.join(cfg.train.output_dir, "training_metrics.json")
     metric_logger = MetricLogger(delimiter="  ", output_file=metrics_file)
     header = "Training"
+    remove_fsdp_wrappers(model.student.backbone.module)
+    remove_fsdp_wrappers(model.teacher.backbone.module)
+    # Print the different data name keys present in train_data_loader and test_data_loader and their data type
+
     while iteration < max_iter:
         epoch_losses = []
         for data in metric_logger.log_every(train_data_loader, print_freq=10, header=header):
@@ -303,23 +321,34 @@ def do_train(cfg, model, resume=False):
             iteration += 1
 
         avg_epoch_loss = sum(epoch_losses) / len(epoch_losses)
-        periodic_checkpointer.step(iteration, avg_epoch_loss)
+        periodic_checkpointer.step(iteration=iteration, avg_epoch_loss=avg_epoch_loss)
         logger.info("Epoch {} done. Average training loss: {:.4f}".format(epoch, avg_epoch_loss))
 
         # test loop
-        model.eval()
         test_losses = []
+        model.eval()
         with torch.no_grad():
             for data in test_data_loader:
-                loss_dict = model(data)
+                # Ensure correct dtype
+                with torch.cuda.amp.autocast():
+                    loss_dict, _ = model.forward_dinov2(data, teacher_temp=teacher_temp)
                 if distributed.get_global_size() > 1:
                     for v in loss_dict.values():
                         torch.distributed.all_reduce(v)
                 loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
                 test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
 
+            # Logging
+            metric_logger.update(total_test_loss=sum(loss for loss in loss_dict_reduced.values()), **loss_dict_reduced)
+
         avg_test_loss = sum(test_losses) / len(test_losses)
         logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
+        if avg_test_loss > last_average_test_loss:
+            logger.info("Early stopping activated because test loss did not improve.")
+            break
+        last_average_test_loss = avg_test_loss
+        checkpointer.save(f"epoch_{epoch}", iteration=iteration, avg_epoch_loss=avg_epoch_loss)
+
         model.train()
 
         if cfg.evaluation.eval_period_iterations > 0 and (iteration + 1) % cfg.evaluation.eval_period_iterations == 0:
@@ -348,6 +377,7 @@ def main(args):
         return do_test(cfg, model, f"manual_{iteration}")
 
     do_train(cfg, model, resume=not args.no_resume)
+
 
 if __name__ == "__main__":
     args = get_args_parser().parse_args()

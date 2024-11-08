@@ -137,7 +137,7 @@ def build_model(args, img_size=224):
     if hasattr(args, 'pretrained_weights'):
         student, teacher = load_weights(student, teacher, args)
     if hasattr(args, 'train_strategy'):
-        train_strategy(student,teacher,args)
+        student, teacher = train_strategy(student, teacher, args)
     logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
 
     return student, teacher, embed_dim
@@ -151,17 +151,19 @@ def train_strategy(student,teacher, args):
         student = explora(student,num_blocks=24, number_of_unfreezed_blocks=1)
         teacher = explora(teacher,freeze = True,num_blocks=24, number_of_unfreezed_blocks=1)
         logger.info(f"OPTIONS -- train_strategy : explora")
-    
+    return student, teacher
 from peft import LoraModel, LoraConfig
 
 
-def explora(model, freeze=True, num_blocks=24, number_of_unfreezed_blocks=1):
+def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
+    #print(model)
+
     config = LoraConfig(
         r=64,  # The rank of the low-rank adaptation matrices
         target_modules=["q_proj", "v_proj"],
-        layers_to_transform=range(0, num_blocks - number_of_unfreezed_blocks),
+        layers_to_transform=range(0,num_blocks - number_of_unfreezed_blocks),
     )
-    model = LoraModel(model, config, "default")
+    model = LoraModel(model, config,"default")
     if freeze:
         for name, param in model.named_parameters():
             if "blocks" in name:
@@ -176,4 +178,5 @@ def explora(model, freeze=True, num_blocks=24, number_of_unfreezed_blocks=1):
                     param.requires_grad = True
             else:
                 param.requires_grad = True
+
     return model
