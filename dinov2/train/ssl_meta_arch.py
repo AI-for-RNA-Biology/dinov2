@@ -128,7 +128,7 @@ class SSLMetaArch(nn.Module):
         else:
             loss.backward()
 
-    def forward_dinov2(self, images, teacher_temp):
+    def forward_dinov2(self, images, teacher_temp, store_global_cls_token=False,matrix_global_cls_tokens=None):
         n_global_crops = 2
         assert n_global_crops == 2
         n_local_crops = self.cfg.crops.local_crops_number
@@ -276,7 +276,8 @@ class SSLMetaArch(nn.Module):
 
         # 3b: global crops cls tokens
         student_global_cls_tokens_after_head = outputs_list.pop(0).squeeze(0)
-
+        if store_global_cls_token:
+            matrix_global_cls_tokens = student_global_cls_tokens_after_head
         # 3c: global crops patch tokens
         if do_ibot and not self.ibot_separate_head:
             student_global_masked_patch_tokens_after_head = outputs_list.pop(0).squeeze(0)[:n_masked_patches]

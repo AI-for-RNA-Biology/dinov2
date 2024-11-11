@@ -86,19 +86,11 @@ def rankstr():
 class FSDPCheckpointer(Checkpointer):
     def save(self, name: str, **kwargs: Any) -> None:
         # Adjust save method to remove FSDP-specific logic
-        if not self.save_dir or not self.save_to_disk:
-            return
-        data = {}
-        student = self.model.student.backbone.module
-        for key, obj in self.checkpointables.items():
-            data[key] = obj.state_dict()
-        data.update(kwargs)
         basename = f"{name}.pth"
         save_file = os.path.join("/idiap/temp/avernhes/digitalhistopathology/pretrained_models", basename)
         self.logger.info("Saving checkpoint to {}".format(save_file))
-
         # Save the data to the file
-        torch.save(data, save_file)
+        torch.save(self.model.student.backbone.module, save_file)
 
     def load(self, *args, **kwargs):
         return super().load(*args, **kwargs)

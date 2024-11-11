@@ -21,6 +21,7 @@ warnings.filterwarnings("ignore", message="xFormers is available")
 
 from fvcore.common.checkpoint import PeriodicCheckpointer
 import torch
+from torch.optim.lr_scheduler import StepLR
 
 from dinov2.data import SamplerType, make_data_loader, make_dataset
 from dinov2.data import collate_data_and_cast, DataAugmentationDINO, MaskingGenerator
@@ -36,6 +37,8 @@ torch.backends.cuda.matmul.allow_tf32 = True  # PyTorch 1.12 sets this to False 
 logger = logging.getLogger("dinov2")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+import wandb
 
 def get_args_parser(add_help: bool = True):
     parser = argparse.ArgumentParser("DINOv2 training", add_help=add_help)
@@ -71,7 +74,7 @@ def build_optimizer(cfg, params_groups):
     return torch.optim.AdamW(params_groups, betas=(cfg.optim.adamw_beta1, cfg.optim.adamw_beta2))
 
 
-def build_schedulers(cfg, epoch_length):
+def build_schedulers(cfg, epoch_length, model):
 
     lr = dict(
         base_value=0.0001,
@@ -107,6 +110,9 @@ def build_schedulers(cfg, epoch_length):
     last_layer_lr_schedule.schedule[: cfg.optim["freeze_last_layer_epochs"] * epoch_length] = (
         0  # mimicking the original schedules
     )
+    optimizer = build_optimizer(cfg, model.get_params_groups())
+    # Add StepLR scheduler with step size and gamma
+    step_lr_scheduler = StepLR(optimizer, step_size=cfg.optim["step_size"], gamma=cfg.optim["step_decay"])
 
     logger.info("Schedulers ready.")
 
@@ -116,6 +122,8 @@ def build_schedulers(cfg, epoch_length):
         momentum_schedule,
         teacher_temp_schedule,
         last_layer_lr_schedule,
+        step_lr_scheduler,
+        optimizer,
     )
 
 
@@ -131,7 +139,7 @@ import torch
 from torch.nn import Module
 
 
-def remove_fsdp_wrappers(module):
+def remove_fsdp_layers(module):
     # Recursively traverse the model to find and replace FSDP-wrapped modules
     for name, child in module.named_children():
         # Check if the child module is FSDP-wrapped
@@ -139,7 +147,7 @@ def remove_fsdp_wrappers(module):
             # Replace with the underlying module
             setattr(module, name, child._fsdp_wrapped_module)
             # Recur for nested modules
-        remove_fsdp_wrappers(child)
+        remove_fsdp_layers(child)
 
 
 def do_test(cfg, model, iteration):
@@ -221,46 +229,49 @@ def do_train(cfg, model, resume=False):
         collate_fn=collate_fn,
     )
     epoch_length = len(train_data_loader)
+
     # training loop
     # setup optimizer
 
-    optimizer = build_optimizer(cfg, model.get_params_groups())
     (
         lr_schedule,
         wd_schedule,
         momentum_schedule,
         teacher_temp_schedule,
         last_layer_lr_schedule,
-    ) = build_schedulers(cfg, epoch_length)
+        step_lr_scheduler,
+        optimizer,
+    ) = build_schedulers(cfg, epoch_length, model)
 
     # checkpointer
     checkpointer = FSDPCheckpointer(model, cfg.train.output_dir, optimizer=optimizer, save_to_disk=True)
 
-    max_iter = cfg.optim.epochs * epoch_length
+    max_epoch = cfg.optim.epochs
 
     periodic_checkpointer = PeriodicCheckpointer(
         checkpointer,
         period=epoch_length,
-        max_iter=max_iter,
+        max_iter=max_epoch * epoch_length,
         max_to_keep=3,
     )
 
     iteration = start_iter
-    epoch = 0
     last_average_test_loss = math.inf
     logger.info("Starting training from iteration {}".format(start_iter))
     metrics_file = os.path.join(cfg.train.output_dir, "training_metrics.json")
     metric_logger = MetricLogger(delimiter="  ", output_file=metrics_file)
     header = "Training"
-    remove_fsdp_wrappers(model.student.backbone.module)
-    remove_fsdp_wrappers(model.teacher.backbone.module)
+    remove_fsdp_layers(model.student.backbone.module)
+    remove_fsdp_layers(model.teacher.backbone.module)
     # Print the different data name keys present in train_data_loader and test_data_loader and their data type
 
-    while iteration < max_iter:
+    wandb.watch(model, log="all")
+
+    for epoch in range(1, max_epoch + 1):
         epoch_losses = []
         for data in metric_logger.log_every(train_data_loader, print_freq=10, header=header):
             current_batch_size = data["collated_global_crops"].shape[0] / 2
-            if iteration >= max_iter:
+            if iteration >= max_epoch * epoch_length:
                 break
 
             # apply schedules
@@ -271,6 +282,7 @@ def do_train(cfg, model, resume=False):
             teacher_temp = teacher_temp_schedule[iteration]
             last_layer_lr = last_layer_lr_schedule[iteration]
             apply_optim_scheduler(optimizer, lr, wd, last_layer_lr)
+            step_lr_scheduler.step()  # Step the scheduler
 
             # compute losses
 
@@ -317,12 +329,27 @@ def do_train(cfg, model, resume=False):
             metric_logger.update(current_batch_size=current_batch_size)
             metric_logger.update(total_loss=losses_reduced, **loss_dict_reduced)
 
+            # Log metrics to wandb
+            wandb.log(
+                {
+                    "lr": lr,
+                    "wd": wd,
+                    "momentum": mom,
+                    "last_layer_lr": last_layer_lr,
+                    "current_batch_size": current_batch_size,
+                    "total_loss": losses_reduced,
+                    **loss_dict_reduced,
+                }
+            )
+
             epoch_losses.append(losses_reduced)
             iteration += 1
 
         avg_epoch_loss = sum(epoch_losses) / len(epoch_losses)
-        periodic_checkpointer.step(iteration=iteration, avg_epoch_loss=avg_epoch_loss)
         logger.info("Epoch {} done. Average training loss: {:.4f}".format(epoch, avg_epoch_loss))
+
+        # Log average epoch loss to wandb
+        wandb.log({"avg_epoch_loss": avg_epoch_loss})
 
         # test loop
         test_losses = []
@@ -343,6 +370,7 @@ def do_train(cfg, model, resume=False):
 
         avg_test_loss = sum(test_losses) / len(test_losses)
         logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
+        wandb.log({"avg_test_loss": avg_test_loss})
         if avg_test_loss > last_average_test_loss:
             logger.info("Early stopping activated because test loss did not improve.")
             break
@@ -355,13 +383,13 @@ def do_train(cfg, model, resume=False):
             do_test(cfg, model, f"training_{iteration}")
             torch.cuda.synchronize()
 
-        epoch += 1
-
     metric_logger.synchronize_between_processes()
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
 
 def main(args):
+    # Initialize wandb
+    wandb.init(project="dinov2_training", config=args)
     cfg = setup(args)
 
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
