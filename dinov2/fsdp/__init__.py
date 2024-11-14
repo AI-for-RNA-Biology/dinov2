@@ -113,7 +113,3 @@ class FSDPCheckpointer(Checkpointer):
         with self.path_manager.open(save_file, "w") as f:
             f.write(last_filename_basename)
 
-
-ShardedGradScaler = ShardedGradScaler
-from peft.tuners.lora.model import LoraModel
-from peft.tuners.lora.layer import LoraLayer

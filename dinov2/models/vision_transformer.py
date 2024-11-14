@@ -40,8 +40,9 @@ class BlockChunk(nn.ModuleList):
             x = b(x)
         return x
 
-
+from timm.layers.mlp import GluMlp
 class DinoVisionTransformer(nn.Module):
+
     def __init__(
         self,
         img_size=224,
@@ -65,6 +66,9 @@ class DinoVisionTransformer(nn.Module):
         num_register_tokens=0,
         interpolate_antialias=False,
         interpolate_offset=0.1,
+        mlp_hidden_dim=None,
+        mlp_output_dim=None,
+        mlp_input_dim=None,
     ):
         """
         Args:
@@ -124,6 +128,9 @@ class DinoVisionTransformer(nn.Module):
         elif ffn_layer == "swiglufused" or ffn_layer == "swiglu":
             logger.info("using SwiGLU layer as FFN")
             ffn_layer = SwiGLUFFNFused
+        elif ffn_layer == "glumlp":
+            logger.info("using GluMLP as FFN")
+            ffn_layer = GluMlp
         elif ffn_layer == "identity":
             logger.info("using Identity layer as FFN")
 
@@ -147,6 +154,9 @@ class DinoVisionTransformer(nn.Module):
                 act_layer=act_layer,
                 ffn_layer=ffn_layer,
                 init_values=init_values,
+                mlp_hidden_dim=mlp_hidden_dim,
+                mlp_output_dim=mlp_output_dim,  # Corrected typo
+                mlp_input_dim=mlp_input_dim,
             )
             for i in range(depth)
         ]
@@ -167,7 +177,7 @@ class DinoVisionTransformer(nn.Module):
 
         self.mask_token = nn.Parameter(torch.zeros(1, embed_dim))
 
-        self.init_weights()
+        # self.init_weights()
 
     def init_weights(self):
         trunc_normal_(self.pos_embed, std=0.02)
@@ -375,6 +385,8 @@ def vit_large(patch_size=16, num_register_tokens=0, **kwargs):
         block_fn=partial(Block, attn_class=MemEffAttention),
         num_register_tokens=num_register_tokens,
         **kwargs,
+        mlp_input_dim=None,
+        mlp_hidden_dim=None,   
     )
     return model
 
@@ -391,6 +403,8 @@ def vit_giant2(patch_size=16, num_register_tokens=0, **kwargs):
         mlp_ratio=4,
         block_fn=partial(Block, attn_class=MemEffAttention),
         num_register_tokens=num_register_tokens,
+        mlp_input_dim=1536,
+        mlp_hidden_dim=8192,
         **kwargs,
     )
     return model

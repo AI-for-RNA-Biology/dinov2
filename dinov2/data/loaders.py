@@ -95,8 +95,8 @@ def make_dataset(
     images_files = os.listdir(data_path)
     random.shuffle(images_files)
 
-    train_images = images_files[: int(len(images_files) * split)]
-    test_images = images_files[int(len(images_files) * split) :]
+    train_images = images_files[: int(len(images_files) * 0.01)]
+    test_images = images_files[int(len(images_files) * 0.99) :]
 
     train_dataset = HistopathologicalDataset(data_path, train_images, transform=transform)
     test_dataset = HistopathologicalDataset(data_path, test_images, transform=transform)

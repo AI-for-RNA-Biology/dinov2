@@ -18,29 +18,26 @@ from dinov2.utils.utils import has_batchnorms
 from dinov2.utils.param_groups import get_params_groups_with_decay, fuse_params_groups
 from dinov2.fsdp import get_fsdp_wrapper, ShardedGradScaler, get_fsdp_modules, reshard_fsdp_model
 
-from dinov2.models.vision_transformer import BlockChunk
-
-
 try:
     from xformers.ops import fmha
 except ImportError:
     raise AssertionError("xFormers is required for training")
-import timm
+
 
 logger = logging.getLogger("dinov2")
 
-from transformers import AutoModel
 
 class SSLMetaArch(nn.Module):
-    def __init__(self, cfg):
+    def __init__(self, cfg, model=None):
         super().__init__()
         self.cfg = cfg
         self.fp16_scaler = ShardedGradScaler() if cfg.compute_precision.grad_scaler else None
 
         student_model_dict = dict()
         teacher_model_dict = dict()
-
-        student_backbone, teacher_backbone, embed_dim = build_model_from_cfg(cfg)
+        if model is None:
+            student_backbone, teacher_backbone, embed_dim = build_model_from_cfg(cfg)
+        else
         student_model_dict["backbone"] = student_backbone
         teacher_model_dict["backbone"] = teacher_backbone
         logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")

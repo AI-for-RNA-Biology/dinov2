@@ -2,6 +2,9 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
+from ast import arg
+from IPython import embed, embed_kernel
+from jax import config
 from dinov2.data.samplers import EpochSampler
 from dinov2.fsdp import FSDPCheckpointer
 import argparse
@@ -37,38 +40,24 @@ torch.backends.cuda.matmul.allow_tf32 = True  # PyTorch 1.12 sets this to False 
 logger = logging.getLogger("dinov2")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+import sys
+
+# Get the current script's directory
+current_dir = os.path.dirname(os.path.abspath(__file__))
+
+# Go three levels up
+external_dir = os.path.abspath(os.path.join(current_dir, "../../.."))
+
+# Add the external directory to sys.path
+sys.path.append(external_dir)
 
 import wandb
+from digitalhistopathology.embedding import compute_shannon_entropy_svd
 
-def get_args_parser(add_help: bool = True):
-    parser = argparse.ArgumentParser("DINOv2 training", add_help=add_help)
-    parser.add_argument("--config-file", default="ssl_default_config", metavar="FILE", help="path to config file")
-    parser.add_argument(
-        "--no-resume",
-        action="store_true",
-        help="Whether to not attempt to resume from the checkpoint directory. ",
-    )
-    parser.add_argument("--eval-only", action="store_true", help="perform evaluation only")
-    parser.add_argument("--eval", type=str, default="", help="Eval type to perform")
-    parser.add_argument(
-        "opts",
-        help="""
-Modify config options at the end of the command. For Yacs configs, use
-space-separated "PATH.KEY VALUE" pairs.
-For python-based LazyConfig, use "path.key=value".
-        """.strip(),
-        default=None,
-        nargs=argparse.REMAINDER,
-    )
-    parser.add_argument(
-        "--output-dir",
-        "--output_dir",
-        default="",
-        type=str,
-        help="Output directory to save logs and checkpoints",
-    )
 
-    return parser
+def is_debugging():
+    return any("ptvsd" in mod or "debugpy" in mod for mod in sys.modules)
+
 
 def build_optimizer(cfg, params_groups):
     return torch.optim.AdamW(params_groups, betas=(cfg.optim.adamw_beta1, cfg.optim.adamw_beta2))
@@ -137,6 +126,7 @@ def apply_optim_scheduler(optimizer, lr, wd, last_layer_lr):
 
 import torch
 from torch.nn import Module
+import sys
 
 
 def remove_fsdp_layers(module):
@@ -207,24 +197,24 @@ def do_train(cfg, model, resume=False):
     sampler_type = SamplerType.EPOCH
     train_data_loader = make_data_loader(
         dataset=train_dataset,
-        batch_size=cfg.train.batch_size_per_gpu,
+        batch_size=cfg.train.batch_size,
         num_workers=cfg.train.num_workers,
         shuffle=True,
         seed=start_iter,  # TODO: Fix this -- cfg.train.seed
         sampler_type=sampler_type,
-        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size_per_gpu,
+        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size,
         drop_last=True,
         collate_fn=collate_fn,
     )
 
     test_data_loader = make_data_loader(
         dataset=test_dataset,
-        batch_size=cfg.train.batch_size_per_gpu,
+        batch_size=cfg.train.batch_size,
         num_workers=cfg.train.num_workers,
         shuffle=False,
         seed=start_iter,  # TODO: Fix this -- cfg.train.seed
         sampler_type=sampler_type,
-        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size_per_gpu,
+        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size,
         drop_last=True,
         collate_fn=collate_fn,
     )
@@ -265,7 +255,9 @@ def do_train(cfg, model, resume=False):
     remove_fsdp_layers(model.teacher.backbone.module)
     # Print the different data name keys present in train_data_loader and test_data_loader and their data type
 
-    wandb.watch(model, log="all")
+    # Check if wandb logging is enabled
+    if not is_debugging():
+        wandb.watch(model, log="all")
 
     for epoch in range(1, max_epoch + 1):
         epoch_losses = []
@@ -322,25 +314,19 @@ def do_train(cfg, model, resume=False):
                 raise AssertionError
             losses_reduced = sum(loss for loss in loss_dict_reduced.values())
 
-            metric_logger.update(lr=lr)
-            metric_logger.update(wd=wd)
-            metric_logger.update(mom=mom)
-            metric_logger.update(last_layer_lr=last_layer_lr)
-            metric_logger.update(current_batch_size=current_batch_size)
-            metric_logger.update(total_loss=losses_reduced, **loss_dict_reduced)
-
             # Log metrics to wandb
-            wandb.log(
-                {
-                    "lr": lr,
-                    "wd": wd,
-                    "momentum": mom,
-                    "last_layer_lr": last_layer_lr,
-                    "current_batch_size": current_batch_size,
-                    "total_loss": losses_reduced,
-                    **loss_dict_reduced,
-                }
-            )
+            if not is_debugging():
+                wandb.log(
+                    {
+                        "lr": lr,
+                        "wd": wd,
+                        "momentum": mom,
+                        "last_layer_lr": last_layer_lr,
+                        "current_batch_size": current_batch_size,
+                        "total_loss": losses_reduced,
+                        **loss_dict_reduced,
+                    }
+                )
 
             epoch_losses.append(losses_reduced)
             iteration += 1
@@ -349,28 +335,36 @@ def do_train(cfg, model, resume=False):
         logger.info("Epoch {} done. Average training loss: {:.4f}".format(epoch, avg_epoch_loss))
 
         # Log average epoch loss to wandb
-        wandb.log({"avg_epoch_loss": avg_epoch_loss})
+        if not is_debugging():
+            wandb.log({"avg_epoch_loss": avg_epoch_loss})
 
+        encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size, model.student.embeddings.shape)
         # test loop
         test_losses = []
         model.eval()
         with torch.no_grad():
-            for data in test_data_loader:
+            for i, data in enumerate(test_data_loader):
                 # Ensure correct dtype
                 with torch.cuda.amp.autocast():
-                    loss_dict, _ = model.forward_dinov2(data, teacher_temp=teacher_temp)
+                    loss_dict, _ = model.forward_dinov2(
+                        data,
+                        teacher_temp=teacher_temp,
+                        store_global_cls_token=True,
+                        matrix_global_cls_tokens=encodings[cfg.train.batch_size * i, cfg.train.batch_size * (i + 1)],
+                    )
                 if distributed.get_global_size() > 1:
                     for v in loss_dict.values():
                         torch.distributed.all_reduce(v)
                 loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
                 test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
-
+            raw, denoised = compute_shannon_entropy_svd(encodings)
             # Logging
-            metric_logger.update(total_test_loss=sum(loss for loss in loss_dict_reduced.values()), **loss_dict_reduced)
-
+            if not is_debugging():
+                wandb.log({"raw_shannon_entropy": raw, "denoised_shannon_entropy": denoised, "epoch": epoch})
         avg_test_loss = sum(test_losses) / len(test_losses)
         logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
-        wandb.log({"avg_test_loss": avg_test_loss})
+        if not is_debugging():
+            wandb.log({"avg_test_loss": avg_test_loss})
         if avg_test_loss > last_average_test_loss:
             logger.info("Early stopping activated because test loss did not improve.")
             break
@@ -383,30 +377,38 @@ def do_train(cfg, model, resume=False):
             do_test(cfg, model, f"training_{iteration}")
             torch.cuda.synchronize()
 
-    metric_logger.synchronize_between_processes()
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
+import json
 
-def main(args):
-    # Initialize wandb
-    wandb.init(project="dinov2_training", config=args)
-    cfg = setup(args)
+
+def sanitize_config(cfg):
+    sanitized_cfg = {}
+    for k, v in cfg.items():
+        try:
+            json.dumps(v)  # Check if the value is JSON-serializable
+            sanitized_cfg[k] = v
+        except (TypeError, OverflowError):
+            sanitized_cfg[k] = str(v)  # Convert non-serializable values to strings
+    return sanitized_cfg
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        config_file = sys.argv[1]
+    else:
+        config_file = "ssl_default_config"
+    cfg = setup(config_file)
+
+    # Sanitize the configuration object
+    sanitized_cfg = sanitize_config(cfg)
+
+    # Check if wandb logging is enabled in the config and not launched by pydebug
+    if not is_debugging():
+        # Initialize wandb with the sanitized configuration
+        wandb.init(project="dinov2_training", config=sanitized_cfg)
 
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
     model.prepare_for_distributed_training()
 
-    if args.eval_only:
-        iteration = (
-            FSDPCheckpointer(model, save_dir=cfg.train.output_dir)
-            .resume_or_load(cfg.MODEL.WEIGHTS, resume=not args.no_resume)
-            .get("iteration", -1)
-            + 1
-        )
-        return do_test(cfg, model, f"manual_{iteration}")
-
-    do_train(cfg, model, resume=not args.no_resume)
-
-
-if __name__ == "__main__":
-    args = get_args_parser().parse_args()
-    main(args)
+    do_train(cfg, model)

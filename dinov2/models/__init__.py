@@ -3,11 +3,13 @@
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
 
+from ast import arg
 import logging
 from re import S
 from cv2 import log
 from jax import config
-from numpy import number
+from numpy import block, number
+from sympy import false, im
 import timm
 
 from . import vision_transformer as vits
@@ -29,11 +31,15 @@ def split_qkv_weights(state_dict, layer_name):
     state_dict[layer_name.replace("qkv", "v_proj")] = v_weight
 
 
-def convert_uni_to_vit(model, block_group_size=6):
+def convert_to_vit(model, arch):
     state_dict = model.state_dict()
 
     # Modify the state_dict keys
     new_state_dict = {}
+    if arch == "vit_giant2":
+        block_group_size = 10
+    else:
+        block_group_size = 6
     for layer_name in state_dict.keys():
         parts = layer_name.split(".")
         if parts[0] == "blocks":
@@ -45,7 +51,6 @@ def convert_uni_to_vit(model, block_group_size=6):
 
             # Construct the new layer name by inserting the subgroup into the block index
             new_layer_name = f"blocks.{new_group}.{block_idx}.{'.'.join(parts[2:])}"
-
             # Add the new layer name to the new_state_dict
             new_state_dict[new_layer_name] = state_dict[layer_name]
         else:
@@ -58,25 +63,31 @@ def convert_uni_to_vit(model, block_group_size=6):
 
     return new_state_dict
 
-
+import os
 def load_weights(student, teacher, args):
     # Load pretrained weights for both student and teacher models
     if args.pretrained_weights == "uni":
         model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
-
-        # Convert the model from uni to vit
-        new_state_dict = convert_uni_to_vit(model)
-
-        # Load the modified state_dict into the student and teacher models
-        student.load_state_dict(new_state_dict, strict=False)
-        teacher.load_state_dict(new_state_dict, strict=False)
+    elif args.pretrained_weights == "prov-gigapath":
+        model = timm.create_model("hf_hub:prov-gigapath/prov-gigapath", pretrained=True)
     elif args.pretrained_weights == "prism":
         model = AutoModel.from_pretrained("paige-ai/Prism", trust_remote_code=True)
     else:
-        student.load_state_dict(torch.load(args.pretrained_weights))
+        student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))
         teacher.load_state_dict(torch.load(args.pretrained_weights))
-
+        # Load the modified state_dict into the student and teacher models
+        student.load_state_dict(new_state_dict, strict=False)
+        teacher.load_state_dict(new_state_dict, strict=False)
+    if model is not None:
         
+        new_state_dict = convert_to_vit(model,args.arch)
+        # Visualize the model architecture
+        dummy_input = torch.randn(1, 3, 224, 224)
+        graph = torchviz.make_dot(model(dummy_input), params=dict(model.named_parameters()))
+        graph.render("model_architecture", format="png")
+
+        student.load_state_dict(new_state_dict,false)
+        teacher.load_state_dict(new_state_dict,false)
     return student, teacher
 
 
@@ -131,8 +142,9 @@ def build_vit_architecture(args, img_size=224):
 from transformers import AutoModel
 
 
-def build_model(args, img_size=224):
-
+def build_model_from_cfg(args, img_size=224):
+    img_size = args.crops.global_crops_size
+    args = args.student
     student, teacher, embed_dim = build_architecture_student_teacher(args, img_size)
     if hasattr(args, 'pretrained_weights'):
         student, teacher = load_weights(student, teacher, args)
@@ -142,9 +154,8 @@ def build_model(args, img_size=224):
 
     return student, teacher, embed_dim
 
+    
 
-def build_model_from_cfg(cfg, only_teacher=False):
-    return build_model(cfg.student, img_size=cfg.crops.global_crops_size)
 
 def train_strategy(student,teacher, args):
     if args.train_strategy == "explora":
@@ -153,6 +164,7 @@ def train_strategy(student,teacher, args):
         logger.info(f"OPTIONS -- train_strategy : explora")
     return student, teacher
 from peft import LoraModel, LoraConfig
+import torchviz
 
 
 def explora(model, freeze = True,num_blocks=24, number_of_unfreezed_blocks=1):
