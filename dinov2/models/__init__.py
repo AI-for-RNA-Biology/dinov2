@@ -76,18 +76,20 @@ def load_weights(student, teacher, args):
         student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))
         teacher.load_state_dict(torch.load(args.pretrained_weights))
         # Load the modified state_dict into the student and teacher models
-        student.load_state_dict(new_state_dict, strict=False)
-        teacher.load_state_dict(new_state_dict, strict=False)
+        student.load_state_dict(new_state_dict)
+        teacher.load_state_dict(new_state_dict)
     if model is not None:
         
         new_state_dict = convert_to_vit(model,args.arch)
-        # Visualize the model architecture
-        dummy_input = torch.randn(1, 3, 224, 224)
-        graph = torchviz.make_dot(model(dummy_input), params=dict(model.named_parameters()))
-        graph.render("model_architecture", format="png")
 
-        student.load_state_dict(new_state_dict,false)
-        teacher.load_state_dict(new_state_dict,false)
+
+        missing_keys, unexpected_keys = student.load_state_dict(new_state_dict, strict=False)
+
+        if missing_keys:
+            print("Missing keys in the state_dict:", missing_keys)
+        if unexpected_keys:
+            print("Unexpected keys in the state_dict:", unexpected_keys)
+        teacher.load_state_dict(new_state_dict, strict=False)
     return student, teacher
 
 

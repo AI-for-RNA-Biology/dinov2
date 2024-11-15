@@ -394,7 +394,7 @@ def sanitize_config(cfg):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    if len(sys.argv) >= 2:
         config_file = sys.argv[1]
     else:
         config_file = "ssl_default_config"
