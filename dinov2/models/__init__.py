@@ -73,18 +73,20 @@ def load_weights(student, teacher, args):
     elif args.pretrained_weights == "prism":
         model = AutoModel.from_pretrained("paige-ai/Prism", trust_remote_code=True)
     else:
+        print("Loading weights from", os.path.join("/pretrained_models", args.pretrained_weights))
         student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))
-        teacher.load_state_dict(torch.load(args.pretrained_weights))
+        teacher.load_state_dict(torch.load(os.path.join("/pretrained_models", args.pretrained_weights)))
         # Load the modified state_dict into the student and teacher models
+
         student.load_state_dict(new_state_dict)
+
         teacher.load_state_dict(new_state_dict)
+
     if model is not None:
-        
+        print("Loaded weights from", args.pretrained_weights)
         new_state_dict = convert_to_vit(model,args.arch)
 
-
         missing_keys, unexpected_keys = student.load_state_dict(new_state_dict, strict=False)
-
         if missing_keys:
             print("Missing keys in the state_dict:", missing_keys)
         if unexpected_keys:
@@ -155,8 +157,6 @@ def build_model_from_cfg(args, img_size=224):
     logger.info(f"OPTIONS -- architecture : embed_dim: {embed_dim}")
 
     return student, teacher, embed_dim
-
-    
 
 
 def train_strategy(student,teacher, args):

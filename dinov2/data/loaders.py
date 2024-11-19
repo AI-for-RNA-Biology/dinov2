@@ -78,6 +78,7 @@ def make_dataset(
     split: double,
     transform: Optional[Callable] = None,
     target_transform: Optional[Callable] = None,
+    test: bool = False,
 ):
     """
     Creates a dataset with the specified parameters.
@@ -94,17 +95,24 @@ def make_dataset(
 
     images_files = os.listdir(data_path)
     random.shuffle(images_files)
-
-    train_images = images_files[: int(len(images_files) * 0.01)]
-    test_images = images_files[int(len(images_files) * 0.99) :]
-
+    if test:
+        test_patient_letter = random.sample("BCDEFGH")
+        
+        train_images = [image for image in images_files if image[0] not in test_patient_letter]
+        test_images = [image for image in images_files if image[0] in test_patient_letter]
+    else:
+        train_images = images_files
     train_dataset = HistopathologicalDataset(data_path, train_images, transform=transform)
-    test_dataset = HistopathologicalDataset(data_path, test_images, transform=transform)
+    if test:
+        test_dataset = HistopathologicalDataset(data_path, test_images, transform=transform)
 
     logger.info(f"# of training samples: {len(train_dataset):,d}")
-    logger.info(f"# of testing samples: {len(test_dataset):,d}")
+    if test:
+        logger.info(f"# of testing samples: {len(test_dataset):,d}")
 
-    return train_dataset, test_dataset
+        return train_dataset, test_dataset
+    else:
+        return train_dataset
 
 
 def _make_sampler(

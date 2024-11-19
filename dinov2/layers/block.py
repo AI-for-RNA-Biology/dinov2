@@ -19,7 +19,7 @@ from .attention import Attention, MemEffAttention
 from .drop_path import DropPath
 from .layer_scale import LayerScale
 from .mlp import Mlp
-from timm.layers.mlp import GluMlp
+
 
 logger = logging.getLogger("dinov2")
 

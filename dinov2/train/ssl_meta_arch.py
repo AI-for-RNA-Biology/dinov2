@@ -123,7 +123,7 @@ class SSLMetaArch(nn.Module):
         else:
             loss.backward()
 
-    def forward_dinov2(self, images, teacher_temp, store_global_cls_token=False,matrix_global_cls_tokens=None):
+    def forward_dinov2(self, images, teacher_temp):
         n_global_crops = 2
         assert n_global_crops == 2
         n_local_crops = self.cfg.crops.local_crops_number
@@ -271,8 +271,6 @@ class SSLMetaArch(nn.Module):
 
         # 3b: global crops cls tokens
         student_global_cls_tokens_after_head = outputs_list.pop(0).squeeze(0)
-        if store_global_cls_token:
-            matrix_global_cls_tokens = student_global_cls_tokens_after_head
         # 3c: global crops patch tokens
         if do_ibot and not self.ibot_separate_head:
             student_global_masked_patch_tokens_after_head = outputs_list.pop(0).squeeze(0)[:n_masked_patches]
@@ -340,10 +338,10 @@ class SSLMetaArch(nn.Module):
 
             # accumulate loss
             loss_accumulator += self.ibot_loss_weight * ibot_patch_loss
-            return loss_dict, loss_accumulator
+            return loss_dict, loss_accumulator, student_global_cls_tokens
 
     def forward_backward(self, images, teacher_temp):
-        loss_dict, loss_accumulator = self.forward_dinov2(images, teacher_temp)
+        loss_dict, loss_accumulator, _ = self.forward_dinov2(images, teacher_temp)
         self.backprop_loss(loss_accumulator)
 
         # self.fsdp_synchronize_streams()

@@ -24,7 +24,6 @@ warnings.filterwarnings("ignore", message="xFormers is available")
 
 from fvcore.common.checkpoint import PeriodicCheckpointer
 import torch
-from torch.optim.lr_scheduler import StepLR
 
 from dinov2.data import SamplerType, make_data_loader, make_dataset
 from dinov2.data import collate_data_and_cast, DataAugmentationDINO, MaskingGenerator
@@ -100,8 +99,6 @@ def build_schedulers(cfg, epoch_length, model):
         0  # mimicking the original schedules
     )
     optimizer = build_optimizer(cfg, model.get_params_groups())
-    # Add StepLR scheduler with step size and gamma
-    step_lr_scheduler = StepLR(optimizer, step_size=cfg.optim["step_size"], gamma=cfg.optim["step_decay"])
 
     logger.info("Schedulers ready.")
 
@@ -111,7 +108,6 @@ def build_schedulers(cfg, epoch_length, model):
         momentum_schedule,
         teacher_temp_schedule,
         last_layer_lr_schedule,
-        step_lr_scheduler,
         optimizer,
     )
 
@@ -189,9 +185,10 @@ def do_train(cfg, model, resume=False):
 
     train_dataset, test_dataset = make_dataset(
         data_path=cfg.train.data_path,
-        split=0.9,
+        split=cfg.train.split,
         transform=data_transform,
         target_transform=lambda _: (),
+        test=cfg.train.test,
     )
 
     sampler_type = SamplerType.EPOCH
@@ -229,7 +226,6 @@ def do_train(cfg, model, resume=False):
         momentum_schedule,
         teacher_temp_schedule,
         last_layer_lr_schedule,
-        step_lr_scheduler,
         optimizer,
     ) = build_schedulers(cfg, epoch_length, model)
 
@@ -274,7 +270,6 @@ def do_train(cfg, model, resume=False):
             teacher_temp = teacher_temp_schedule[iteration]
             last_layer_lr = last_layer_lr_schedule[iteration]
             apply_optim_scheduler(optimizer, lr, wd, last_layer_lr)
-            step_lr_scheduler.step()  # Step the scheduler
 
             # compute losses
 
@@ -322,11 +317,17 @@ def do_train(cfg, model, resume=False):
                         "wd": wd,
                         "momentum": mom,
                         "last_layer_lr": last_layer_lr,
-                        "current_batch_size": current_batch_size,
                         "total_loss": losses_reduced,
                         **loss_dict_reduced,
                     }
                 )
+            else:
+                metric_logger.update(lr=lr)
+                metric_logger.update(wd=wd)
+                metric_logger.update(mom=mom)
+                metric_logger.update(last_layer_lr=last_layer_lr)
+                metric_logger.update(current_batch_size=current_batch_size)
+                metric_logger.update(total_loss=losses_reduced, **loss_dict_reduced)
 
             epoch_losses.append(losses_reduced)
             iteration += 1
@@ -338,7 +339,7 @@ def do_train(cfg, model, resume=False):
         if not is_debugging():
             wandb.log({"avg_epoch_loss": avg_epoch_loss})
 
-        encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size, model.student.embeddings.shape)
+        encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size * 2, model.embed_dim, device=device)
         # test loop
         test_losses = []
         model.eval()
@@ -346,21 +347,26 @@ def do_train(cfg, model, resume=False):
             for i, data in enumerate(test_data_loader):
                 # Ensure correct dtype
                 with torch.cuda.amp.autocast():
-                    loss_dict, _ = model.forward_dinov2(
-                        data,
-                        teacher_temp=teacher_temp,
-                        store_global_cls_token=True,
-                        matrix_global_cls_tokens=encodings[cfg.train.batch_size * i, cfg.train.batch_size * (i + 1)],
+                    loss_dict, _, encodings[cfg.train.batch_size * i * 2 : cfg.train.batch_size * (i + 1) * 2] = (
+                        model.forward_dinov2(data, teacher_temp=teacher_temp)
                     )
                 if distributed.get_global_size() > 1:
                     for v in loss_dict.values():
                         torch.distributed.all_reduce(v)
                 loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
                 test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
+            start_time = time.time()
             raw, denoised = compute_shannon_entropy_svd(encodings)
+            end_time = time.time()
+
+            execution_time = end_time - start_time
+            logger.info(f"Shannon entropy raw: {raw:.8f}, denoised: {denoised:.8f}")
+            logger.info(f"Shannon entropy computation time: {execution_time:.4f} seconds")
+
             # Logging
             if not is_debugging():
                 wandb.log({"raw_shannon_entropy": raw, "denoised_shannon_entropy": denoised, "epoch": epoch})
+                wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
         avg_test_loss = sum(test_losses) / len(test_losses)
         logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
         if not is_debugging():
@@ -373,13 +379,10 @@ def do_train(cfg, model, resume=False):
 
         model.train()
 
-        if cfg.evaluation.eval_period_iterations > 0 and (iteration + 1) % cfg.evaluation.eval_period_iterations == 0:
-            do_test(cfg, model, f"training_{iteration}")
-            torch.cuda.synchronize()
-
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
 import json
+import time
 
 
 def sanitize_config(cfg):
@@ -405,8 +408,8 @@ if __name__ == "__main__":
 
     # Check if wandb logging is enabled in the config and not launched by pydebug
     if not is_debugging():
-        # Initialize wandb with the sanitized configuration
-        wandb.init(project="dinov2_training", config=sanitized_cfg)
+        # Initialize wandb with the sanitized configuration and set the run name
+        wandb.init(project="dinov2_training", config=sanitized_cfg, name=config_file)
 
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
     model.prepare_for_distributed_training()
