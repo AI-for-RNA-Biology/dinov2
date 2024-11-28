@@ -29,7 +29,6 @@ from dinov2.data import SamplerType, make_data_loader, make_dataset
 from dinov2.data import collate_data_and_cast, DataAugmentationDINO, MaskingGenerator
 import dinov2.distributed as distributed
 from dinov2.logging import MetricLogger
-from dinov2.utils.config import setup
 from dinov2.utils.utils import CosineScheduler
 
 from dinov2.train.ssl_meta_arch import SSLMetaArch
@@ -51,7 +50,7 @@ external_dir = os.path.abspath(os.path.join(current_dir, "../../.."))
 sys.path.append(external_dir)
 
 import wandb
-from digitalhistopathology.embedding import compute_shannon_entropy_svd
+# from digitalhistopathology.embedding import compute_shannon_entropy_svd
 
 
 def is_debugging():
@@ -65,11 +64,9 @@ def build_optimizer(cfg, params_groups):
 def build_schedulers(cfg, epoch_length, model):
 
     lr = dict(
-        base_value=0.0001,
-        final_value=0.0001,
+        base_value=cfg.optim["base_lr"],
+        final_value=cfg.optim["final_lr"],
         total_iters=cfg.optim["epochs"] * epoch_length,
-        warmup_iters=cfg.optim["warmup_epochs"] * epoch_length,
-        start_warmup_value=0.0001,
     )
     wd = dict(
         base_value=cfg.optim["weight_decay"],
@@ -82,11 +79,9 @@ def build_schedulers(cfg, epoch_length, model):
         total_iters=cfg.optim["epochs"] * epoch_length,
     )
     teacher_temp = dict(
-        base_value=cfg.teacher["teacher_temp"],
-        final_value=cfg.teacher["teacher_temp"],
-        total_iters=cfg.teacher["warmup_teacher_temp_epochs"] * epoch_length,
-        warmup_iters=cfg.teacher["warmup_teacher_temp_epochs"] * epoch_length,
-        start_warmup_value=cfg.teacher["warmup_teacher_temp"],
+        base_value=cfg.teacher["teacher_temp_start"],
+        final_value=cfg.teacher["teacher_temp_end"],
+        total_iters=cfg.optim["epochs"] * epoch_length,
     )
 
     lr_schedule = CosineScheduler(**lr)
@@ -148,7 +143,7 @@ def do_test(cfg, model, iteration):
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
 
 
-def do_train(cfg, model, resume=False):
+def do_train(cfg, model, experience_name, resume=False):
     model.train()
     inputs_dtype = torch.half
     fp16_scaler = model.fp16_scaler  # for mixed precision training
@@ -180,16 +175,24 @@ def do_train(cfg, model, resume=False):
         mask_generator=mask_generator,
         dtype=inputs_dtype,
     )
-
+    test = cfg.train.test
     # setup data loaders
-
-    train_dataset, test_dataset = make_dataset(
-        data_path=cfg.train.data_path,
-        split=cfg.train.split,
-        transform=data_transform,
-        target_transform=lambda _: (),
-        test=cfg.train.test,
-    )
+    if test:
+        train_dataset, test_dataset = make_dataset(
+            data_path=cfg.train.data_path,
+            split=cfg.train.split,
+            transform=data_transform,
+            target_transform=lambda _: (),
+            test=cfg.train.test,
+        )
+    else:
+        train_dataset = make_dataset(
+            data_path=cfg.train.data_path,
+            split=cfg.train.split,
+            transform=data_transform,
+            target_transform=lambda _: (),
+            test=cfg.train.test,
+        )
 
     sampler_type = SamplerType.EPOCH
     train_data_loader = make_data_loader(
@@ -203,18 +206,18 @@ def do_train(cfg, model, resume=False):
         drop_last=True,
         collate_fn=collate_fn,
     )
-
-    test_data_loader = make_data_loader(
-        dataset=test_dataset,
-        batch_size=cfg.train.batch_size,
-        num_workers=cfg.train.num_workers,
-        shuffle=False,
-        seed=start_iter,  # TODO: Fix this -- cfg.train.seed
-        sampler_type=sampler_type,
-        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size,
-        drop_last=True,
-        collate_fn=collate_fn,
-    )
+    if test:
+        test_data_loader = make_data_loader(
+            dataset=test_dataset,
+            batch_size=cfg.train.batch_size,
+            num_workers=cfg.train.num_workers,
+            shuffle=False,
+            seed=start_iter,  # TODO: Fix this -- cfg.train.seed
+            sampler_type=sampler_type,
+            sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size,
+            drop_last=True,
+            collate_fn=collate_fn,
+        )
     epoch_length = len(train_data_loader)
 
     # training loop
@@ -317,6 +320,7 @@ def do_train(cfg, model, resume=False):
                         "wd": wd,
                         "momentum": mom,
                         "last_layer_lr": last_layer_lr,
+                        "teacher_temp": teacher_temp,
                         "total_loss": losses_reduced,
                         **loss_dict_reduced,
                     }
@@ -337,49 +341,50 @@ def do_train(cfg, model, resume=False):
 
         # Log average epoch loss to wandb
         if not is_debugging():
-            wandb.log({"avg_epoch_loss": avg_epoch_loss})
+            wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
+        if test:
+            encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size * 2, model.embed_dim, device=device)
+            # test loop
+            test_losses = []
+            model.eval()
+            with torch.no_grad():
+                for i, data in enumerate(test_data_loader):
+                    # Ensure correct dtype
+                    with torch.cuda.amp.autocast():
+                        loss_dict, _, encodings[cfg.train.batch_size * i * 2 : cfg.train.batch_size * (i + 1) * 2] = (
+                            model.forward_dinov2(data, teacher_temp=teacher_temp)
+                        )
+                    if distributed.get_global_size() > 1:
+                        for v in loss_dict.values():
+                            torch.distributed.all_reduce(v)
+                    loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
+                    test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
+                start_time = time.time()
+                # raw, denoised = compute_shannon_entropy_svd(encodings)
+                end_time = time.time()
 
-        encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size * 2, model.embed_dim, device=device)
-        # test loop
-        test_losses = []
-        model.eval()
-        with torch.no_grad():
-            for i, data in enumerate(test_data_loader):
-                # Ensure correct dtype
-                with torch.cuda.amp.autocast():
-                    loss_dict, _, encodings[cfg.train.batch_size * i * 2 : cfg.train.batch_size * (i + 1) * 2] = (
-                        model.forward_dinov2(data, teacher_temp=teacher_temp)
-                    )
-                if distributed.get_global_size() > 1:
-                    for v in loss_dict.values():
-                        torch.distributed.all_reduce(v)
-                loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
-                test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
-            start_time = time.time()
-            raw, denoised = compute_shannon_entropy_svd(encodings)
-            end_time = time.time()
+                execution_time = end_time - start_time
+                # logger.info(f"Shannon entropy raw: {raw:.8f}, denoised: {denoised:.8f}")
+                logger.info(f"Shannon entropy computation time: {execution_time:.4f} seconds")
 
-            execution_time = end_time - start_time
-            logger.info(f"Shannon entropy raw: {raw:.8f}, denoised: {denoised:.8f}")
-            logger.info(f"Shannon entropy computation time: {execution_time:.4f} seconds")
-
-            # Logging
+                # Logging
+                if not is_debugging():
+                    # wandb.log({"raw_shannon_entropy": raw, "denoised_shannon_entropy": denoised, "epoch": epoch})
+                    wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
+            avg_test_loss = sum(test_losses) / len(test_losses)
+            logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
             if not is_debugging():
-                wandb.log({"raw_shannon_entropy": raw, "denoised_shannon_entropy": denoised, "epoch": epoch})
-                wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
-        avg_test_loss = sum(test_losses) / len(test_losses)
-        logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
-        if not is_debugging():
-            wandb.log({"avg_test_loss": avg_test_loss})
-        if avg_test_loss > last_average_test_loss:
-            logger.info("Early stopping activated because test loss did not improve.")
-            break
-        last_average_test_loss = avg_test_loss
-        checkpointer.save(f"epoch_{epoch}", iteration=iteration, avg_epoch_loss=avg_epoch_loss)
+                wandb.log({"avg_test_loss": avg_test_loss})
+            if avg_test_loss > last_average_test_loss:
+                logger.info("Early stopping activated because test loss did not improve.")
+                break
+            last_average_test_loss = avg_test_loss
+        checkpointer.save(experience_name, f"epoch_{epoch}", iteration=iteration, avg_epoch_loss=avg_epoch_loss)
 
         model.train()
 
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
+
 
 import json
 import time
@@ -394,14 +399,17 @@ def sanitize_config(cfg):
         except (TypeError, OverflowError):
             sanitized_cfg[k] = str(v)  # Convert non-serializable values to strings
     return sanitized_cfg
-
+from dinov2.utils.config import get_cfg_from_file, write_config, apply_scaling_rules_to_cfg, default_setup
 
 if __name__ == "__main__":
     if len(sys.argv) >= 2:
         config_file = sys.argv[1]
     else:
         config_file = "ssl_default_config"
-    cfg = setup(config_file)
+
+    cfg = get_cfg_from_file(config_file)
+    default_setup()
+    experience_name = write_config(cfg, name=config_file)
 
     # Sanitize the configuration object
     sanitized_cfg = sanitize_config(cfg)
@@ -410,8 +418,9 @@ if __name__ == "__main__":
     if not is_debugging():
         # Initialize wandb with the sanitized configuration and set the run name
         wandb.init(project="dinov2_training", config=sanitized_cfg, name=config_file)
+    apply_scaling_rules_to_cfg(cfg)
 
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
     model.prepare_for_distributed_training()
 
-    do_train(cfg, model)
+    do_train(cfg, model, experience_name)

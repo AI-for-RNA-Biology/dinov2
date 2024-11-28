@@ -65,11 +65,8 @@ def _parse_dataset_str(dataset_str: str):
         raise ValueError(f'Unsupported dataset "{name}"')
 
     return class_, kwargs
-import pandas as pd
 import os
-import pandas as pd
 from typing import Callable, Optional
-import shutil
 import random
 
 
@@ -92,7 +89,7 @@ def make_dataset(
     Returns:
         The created dataset.
     """
-
+    
     images_files = os.listdir(data_path)
     random.shuffle(images_files)
     if test:
