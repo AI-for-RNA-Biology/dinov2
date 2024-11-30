@@ -1,0 +1,112 @@
+dino:
+  loss_weight: 1.0
+  head_n_prototypes: 131072  # Updated from 65536
+  head_bottleneck_dim: 384   # Updated from 256
+  head_nlayers: 3
+  head_hidden_dim: 2048
+  koleo_loss_weight: 0.1
+  kde_loss_weight: 0.05
+  kde_kappa: 5
+
+ibot:
+  loss_weight: 1.0
+  mask_sample_probability: 0.5
+  mask_ratio_min_max: [0.1, 0.5]
+  separate_head: False
+  head_n_prototypes: 131072  # Updated from 65536
+  head_bottleneck_dim: 384   # Updated from 256
+  head_nlayers: 3
+  head_hidden_dim: 2048
+
+MODEL:
+  WEIGHTS: ''
+
+crops:
+  global_crops_scale: [0.32, 1.0]
+  local_crops_number: 8
+  local_crops_scale: [0.05, 0.32]
+  global_crops_size: 224
+  local_crops_size: 98        # Updated from 96
+
+optim:
+  base_lr: 0.0005
+train:
+  batch_size: 13
+  split: 0.95
+  dataset_path: HistoDataset
+  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
+  output_dir: /idiap/temp/avernhes/digitalhistopathology/pretrained_models
+  seed: 0
+  num_workers: 4
+  cache_dataset: True
+  centering: sinkhorn_knopp           # Updated to match "Sinkhorn centering"
+  test: False
+
+student:
+  train_strategy: explora
+  arch: vit_huge
+  patch_size: 14              # Updated from 16
+  mlp_ratio: 4   
+  qkv_bias: True
+  proj_bias: True
+  ffn_bias: True
+  num_register_tokens: 4      # Updated from 0
+  interpolate_antialias: False
+  interpolate_offset: 0.1
+  drop_path_rate: 0.3
+  drop_path_uniform: True
+  drop_rate: 0.4              
+  layerscale: 1e-05
+  pretrained_weights: virchow
+  ffn_layer: swiglu
+  block_chunks: 4
+  depth: 32
+  num_heads: 16
+  embed_dim: 1280
+  
+teacher:
+  momentum_teacher: 0.996
+
+compute_precision:
+  grad_scaler: True
+  teacher:
+    backbone:
+      sharding_strategy: NO_SHARD
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp16
+    dino_head:
+      sharding_strategy: NO_SHARD
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp16
+    ibot_head:
+      sharding_strategy: NO_SHARD
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp16
+  student:
+    backbone:
+      sharding_strategy: NO_SHARD
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp16
+    dino_head:
+      sharding_strategy: NO_SHARD
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp16
+    ibot_head:
+      sharding_strategy: NO_SHARD
+      mixed_precision:
+        param_dtype: fp16
+        reduce_dtype: fp16
+        buffer_dtype: fp16
+
+
+
