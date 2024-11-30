@@ -2,12 +2,11 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
-from ast import arg
-from IPython import embed, embed_kernel
-from jax import config
+
+
 from dinov2.data.samplers import EpochSampler
 from dinov2.fsdp import FSDPCheckpointer
-import argparse
+\
 import logging
 import math
 import os
@@ -165,6 +164,7 @@ def do_train(cfg, model, experience_name, resume=False):
         cfg.crops.local_crops_number,
         global_crops_size=cfg.crops.global_crops_size,
         local_crops_size=cfg.crops.local_crops_size,
+        use_ect=cfg.crops.use_ect,
     )
 
     collate_fn = partial(
