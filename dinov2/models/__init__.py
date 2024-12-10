@@ -6,6 +6,7 @@
 from ast import arg
 from hmac import new
 import logging
+from turtle import st
 
 import timm
 from timm.layers import SwiGLUPacked
@@ -74,59 +75,18 @@ def load_weights(student, teacher, args):
             "hf-hub:paige-ai/Virchow2", pretrained=True, mlp_layer=SwiGLUPacked, act_layer=torch.nn.SiLU
         )
         flip_ftow = True
+    elif args.pretrained_weights:
+            print("Loading weights from", os.path.join("/pretrained_models", args.pretrained_weights))
+            student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))
+            teacher.load_state_dict(torch.load(os.path.join("/pretrained_models", args.pretrained_weights)))
+            # Load the modified state_dict into the student and teacher models
+
+            student.load_state_dict(new_state_dict)
+
+            teacher.load_state_dict(new_state_dict)
+            return student, teacher
     else:
-        print("Loading weights from", os.path.join("/pretrained_models", args.pretrained_weights))
-        student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))
-        teacher.load_state_dict(torch.load(os.path.join("/pretrained_models", args.pretrained_weights)))
-        # Load the modified state_dict into the student and teacher models
-
-        student.load_state_dict(new_state_dict)
-
-        teacher.load_state_dict(new_state_dict)
         return student, teacher
-
-    # if isinstance(model, VisionTransformer):
-    #     # Replace the PatchEmbed layer with the custom one
-
-    #     # Monkey patch the forward_features method
-    #     model.num_register_tokens = model.num_reg_tokens
-    #     model.register_tokens = model.reg_token
-    #     model.patch_embed.flatten = True
-    #     model.interpolate_pos_encoding = vits.DinoVisionTransformer.interpolate_pos_encoding.__get__(
-    #         model, model.__class__
-    #     )
-    #     model.prepare_tokens_with_masks = vits.DinoVisionTransformer.prepare_tokens_with_masks.__get__(
-    #         model, model.__class__
-    #     )
-    #     model.forward_features = vits.DinoVisionTransformer.forward_features.__get__(model, model.__class__)
-
-    #     # Monkey patch the
-    #     # forward method
-    #     model.forward_features_list = vits.DinoVisionTransformer.forward_features_list.__get__(model, model.__class__)
-
-    #     model.forward = vits.DinoVisionTransformer.forward.__get__(model, model.__class__)
-
-    #     # Add the mask_token parameter
-    #     model.mask_token = nn.Parameter(torch.zeros(1, model.embed_dim))
-
-    #     # Add interpolate_offset and interpolate_antialias attributes
-    #     model.interpolate_offset = 0.1
-    #     model.interpolate_antialias = False
-    #     for block in model.blocks:
-    #         # block.drop_add_residual_stochastic_depth = drop_add_residual_stochastic_depth(model, model.__class__)
-    #         # block.get_branges_scales = get_branges_scales(model, model.__class__)
-    #         # block.add_residual = add_residual(model, model.__class__)
-    #         # block.get_attn_bias_and_cat = get_attn_bias_and_cat(model, model.__class__)
-    #         # block.drop_add_residual_stochastic_depth_list = drop_add_residual_stochastic_depth_list(
-    #         #    model, model.__class__
-    #         # )
-    #         block.forward = forward.__get__(block, block.__class__)
-    #         block.forward_nested = forward_nested.__get__(block, block.__class__)
-
-    #     student = model
-    #     teacher = copy.deepcopy(model)
-    #     teacher.drop_path_rate = args.drop_path_rate
-
     print("Loaded weights from", args.pretrained_weights)
     new_state_dict = _inverse_convert_dinov2(model.state_dict(), flip_ftow=flip_ftow)
 
@@ -136,43 +96,6 @@ def load_weights(student, teacher, args):
     if unexpected_keys:
         print("Unexpected keys in the state_dict:", unexpected_keys)
     teacher.load_state_dict(new_state_dict, strict=False)
-    def forward_verification(student, model):
-        # Forward pass through student and teacher models
-        student.to("cuda")
-        model.to("cuda")
-        rand = torch.randn(1, 3, 224, 224).to("cuda")
-        rand2 = torch.randn(1, 3, 224, 224).to("cuda")
-        student_output2s = student(rand2, is_training=True)
-        student_outputs = student(rand, is_training=True)
-        model_output = model(rand)
-        model_outputs = {
-            "x_norm_clstoken": model_output[:, 0],
-            "x_norm_regtokens": model_output[:, 1 : model.num_prefix_tokens],
-            "x_norm_patchtokens": model_output[:, model.num_prefix_tokens :],
-        }
-
-        for k, v in model_outputs.items():
-            # Compare their outputs
-            if torch.allclose(student_outputs[k], v, atol=1e-6):
-                print("Student and teacher outputs are identical.")
-            else:
-                print(
-                    "Student and teacher outputs differ:",
-                    "mean diff:",
-                    torch.mean(torch.abs(student_outputs[k] - v)),
-                    "max diff:",
-                    torch.max(torch.abs(student_outputs[k] - v)),
-                )
-                print(
-                    "Student random diff:",
-                    "mean diff:",
-                    torch.mean(torch.abs(student_outputs[k] - student_output2s[k])),
-                    "max diff:",
-                    torch.max(torch.abs(student_outputs[k] - student_output2s[k])),
-                )
-
-    # Call the forward_verification function
-    # forward_verification(student, model)
     return student, teacher
 
 

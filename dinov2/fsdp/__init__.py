@@ -82,24 +82,23 @@ def reshard_fsdp_model(x):
 def rankstr():
     return f"rank_{distributed.get_global_rank()}"
 
+import torch
+
+
+import os
+from typing import Any
 
 class FSDPCheckpointer(Checkpointer):
-    def save(self, experience_name, name: str, **kwargs: Any) -> None:
-        # Adjust save method to remove FSDP-specific logic
-        basename = f"{name}.pth"
 
-        save_dir = os.path.join("..", "pretrained_models", experience_name)
+    def save(self,output_dir, experience_name, name: str) -> None:
+        basename = f"{name}.pth"
+        save_dir = os.path.join(output_dir, experience_name)
         os.makedirs(save_dir, exist_ok=True)
         save_file = os.path.join(save_dir, basename)
-        
-        prototype_name = f"{name}_prototype.pth"
-        save_prototype = os.path.join(save_dir, prototype_name)
-        torch.save(self.model.student.backbone.module, save_prototype)
-        
-        self.logger.info("Saving checkpoint to {}".format(save_file))
-        # Save the data to the file
-        torch.save(self.model.student.backbone.module, save_file)
 
+
+        self.logger.info("Saving checkpoint to {}".format(save_file))
+        torch.save(self.model.student.backbone.module, save_file)
 
     def load(self, *args, **kwargs):
         return super().load(*args, **kwargs)
@@ -121,4 +120,3 @@ class FSDPCheckpointer(Checkpointer):
         save_file = os.path.join(self.save_dir, "last_checkpoint")
         with self.path_manager.open(save_file, "w") as f:
             f.write(last_filename_basename)
-

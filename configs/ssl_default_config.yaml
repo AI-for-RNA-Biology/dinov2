@@ -1,6 +1,6 @@
 dino:
   loss_weight: 1.0
-  head_n_prototypes: 256
+  head_n_prototypes: 4096
   head_bottleneck_dim: 256
   head_nlayers: 3
   head_hidden_dim: 2048
@@ -13,7 +13,7 @@ ibot:
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]
   separate_head: False
-  head_n_prototypes: 256
+  head_n_prototypes: 4096
   head_bottleneck_dim: 256
   head_nlayers: 3
   head_hidden_dim: 2048
@@ -45,10 +45,10 @@ optim:
   adamw_beta2: 0.999
 
 train:
-  batch_size: 16
+  batch_size: 40
   split: 0.95
   dataset_path: HistoDataset
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
+  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/TCGA-BRCA
   output_dir: /idiap/temp/avernhes/digitalhistopathology/pretrained_models
   seed: 0
   num_workers: 4
@@ -57,7 +57,7 @@ train:
   test: False
 
 student:
-  train_strategy: explor
+  train_strategy: explora
   arch: vit_large
   patch_size: 16
   drop_path_rate: 0.3

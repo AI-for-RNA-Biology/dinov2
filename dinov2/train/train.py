@@ -4,6 +4,8 @@
 # found in the LICENSE file in the root directory of this source tree.
 
 
+from gc import freeze
+from typing import final
 from dinov2.data.samplers import EpochSampler
 from dinov2.fsdp import FSDPCheckpointer
 
@@ -49,7 +51,6 @@ external_dir = os.path.abspath(os.path.join(current_dir, "../../.."))
 sys.path.append(external_dir)
 
 import wandb
-# from digitalhistopathology.embedding import compute_shannon_entropy_svd
 
 
 def is_debugging():
@@ -88,10 +89,10 @@ def build_schedulers(cfg, epoch_length, model):
     momentum_schedule = CosineScheduler(**momentum)
     teacher_temp_schedule = CosineScheduler(**teacher_temp)
     last_layer_lr_schedule = CosineScheduler(**lr)
-
     last_layer_lr_schedule.schedule[: cfg.optim["freeze_last_layer_epochs"] * epoch_length] = (
         0  # mimicking the original schedules
     )
+
     optimizer = build_optimizer(cfg, model.get_params_groups())
 
     logger.info("Schedulers ready.")
@@ -142,7 +143,7 @@ def do_test(cfg, model, iteration):
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
 
 
-def do_train(cfg, model, experience_name, resume=False):
+def do_train(cfg, model, experience_name):
     model.train()
     inputs_dtype = torch.half
     fp16_scaler = model.fp16_scaler  # for mixed precision training
@@ -252,6 +253,7 @@ def do_train(cfg, model, experience_name, resume=False):
     header = "Training"
     remove_fsdp_layers(model.student.backbone.module)
     remove_fsdp_layers(model.teacher.backbone.module)
+    remove_fsdp_layers(model.student.dino_head.module)
     # Print the different data name keys present in train_data_loader and test_data_loader and their data type
 
     # Check if wandb logging is enabled
@@ -261,6 +263,7 @@ def do_train(cfg, model, experience_name, resume=False):
     for epoch in range(1, max_epoch + 1):
         epoch_losses = []
         for data in metric_logger.log_every(train_data_loader, print_freq=10, header=header):
+            avg_epoch_loss = 0
             current_batch_size = data["collated_global_crops"].shape[0] / 2
             if iteration >= max_epoch * epoch_length:
                 break
@@ -359,17 +362,9 @@ def do_train(cfg, model, experience_name, resume=False):
                             torch.distributed.all_reduce(v)
                     loss_dict_reduced = {k: v.item() / distributed.get_global_size() for k, v in loss_dict.items()}
                     test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
-                start_time = time.time()
-                # raw, denoised = compute_shannon_entropy_svd(encodings)
-                end_time = time.time()
-
-                execution_time = end_time - start_time
-                # logger.info(f"Shannon entropy raw: {raw:.8f}, denoised: {denoised:.8f}")
-                logger.info(f"Shannon entropy computation time: {execution_time:.4f} seconds")
 
                 # Logging
                 if not is_debugging():
-                    # wandb.log({"raw_shannon_entropy": raw, "denoised_shannon_entropy": denoised, "epoch": epoch})
                     wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
             avg_test_loss = sum(test_losses) / len(test_losses)
             logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
@@ -379,7 +374,7 @@ def do_train(cfg, model, experience_name, resume=False):
                 logger.info("Early stopping activated because test loss did not improve.")
                 break
             last_average_test_loss = avg_test_loss
-        checkpointer.save(experience_name, f"epoch_{epoch}", iteration=iteration, avg_epoch_loss=avg_epoch_loss)
+        checkpointer.save( cfg.train.output_dir , experience_name, f"epoch_{epoch}", iteration=iteration)
 
         model.train()
 
@@ -399,17 +394,22 @@ def sanitize_config(cfg):
         except (TypeError, OverflowError):
             sanitized_cfg[k] = str(v)  # Convert non-serializable values to strings
     return sanitized_cfg
-from dinov2.utils.config import get_cfg_from_file, write_config, apply_scaling_rules_to_cfg, default_setup
+from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup
 
 if __name__ == "__main__":
     if len(sys.argv) >= 2:
         config_file = sys.argv[1]
     else:
         config_file = "ssl_default_config"
+    print(f"Using config file: {config_file}")
+    if len(sys.argv) >= 3:
+        experience_name = sys.argv[2]
+    else:
+        experience_name = input("Please enter the experience name: ")
 
+    print(f"Using experience name: {experience_name}")
     cfg = get_cfg_from_file(config_file)
     default_setup()
-    experience_name = write_config(cfg, name=config_file)
 
     # Sanitize the configuration object
     sanitized_cfg = sanitize_config(cfg)
@@ -417,7 +417,7 @@ if __name__ == "__main__":
     # Check if wandb logging is enabled in the config and not launched by pydebug
     if not is_debugging():
         # Initialize wandb with the sanitized configuration and set the run name
-        wandb.init(project="dinov2_training", config=sanitized_cfg, name=config_file)
+        wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=experience_name)
     apply_scaling_rules_to_cfg(cfg)
 
     model = SSLMetaArch(cfg).to(torch.device("cuda"))

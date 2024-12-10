@@ -90,7 +90,7 @@ def make_dataset(
         The created dataset.
     """
     
-    images_files = os.listdir(data_path)
+    images_files = [f for f in os.listdir(data_path) if f.lower().endswith(('.png', '.jpg', '.jpeg', '.tiff', '.bmp', '.gif'))]
     random.shuffle(images_files)
     if test:
         test_patient_letter = random.sample("BCDEFGH")
