@@ -1,21 +1,30 @@
-# Copyright (c) Meta Platforms, Inc. and affiliates.
-#
-# This source code is licensed under the Apache License, Version 2.0
-# found in the LICENSE file in the root directory of this source tree.
-
-
-from gc import freeze
-from typing import final
-from dinov2.data.samplers import EpochSampler
-from dinov2.fsdp import FSDPCheckpointer
-
+import json
+import time
+import sys
+import os
 import logging
 import math
-import os
-from functools import partial
+import torch
 import torchvision
 import warnings
-import torchvision
+from functools import partial
+from dinov2.data.samplers import EpochSampler
+from dinov2.fsdp import FSDPCheckpointer
+from fvcore.common.checkpoint import PeriodicCheckpointer
+from dinov2.data import (
+    SamplerType,
+    make_data_loader,
+    make_dataset,
+    collate_data_and_cast,
+    DataAugmentationDINO,
+    MaskingGenerator,
+)
+import dinov2.distributed as distributed
+from dinov2.logging import MetricLogger
+from dinov2.utils.utils import CosineScheduler
+from dinov2.train.ssl_meta_arch import SSLMetaArch
+from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup
+import wandb
 
 # Disable torchvision beta transforms warning
 torchvision.disable_beta_transforms_warning()
@@ -23,46 +32,18 @@ torchvision.disable_beta_transforms_warning()
 # Ignore xFormers availability warnings
 warnings.filterwarnings("ignore", message="xFormers is available")
 
-from fvcore.common.checkpoint import PeriodicCheckpointer
-import torch
-
-from dinov2.data import SamplerType, make_data_loader, make_dataset
-from dinov2.data import collate_data_and_cast, DataAugmentationDINO, MaskingGenerator
-import dinov2.distributed as distributed
-from dinov2.logging import MetricLogger
-from dinov2.utils.utils import CosineScheduler
-
-from dinov2.train.ssl_meta_arch import SSLMetaArch
-
-torch.backends.cuda.matmul.allow_tf32 = True  # PyTorch 1.12 sets this to False by default
-
 logger = logging.getLogger("dinov2")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-import sys
-
-# Get the current script's directory
-current_dir = os.path.dirname(os.path.abspath(__file__))
-
-# Go three levels up
-external_dir = os.path.abspath(os.path.join(current_dir, "../../.."))
-
-# Add the external directory to sys.path
-sys.path.append(external_dir)
-
-import wandb
-
 
 def is_debugging():
     return any("ptvsd" in mod or "debugpy" in mod for mod in sys.modules)
-
 
 def build_optimizer(cfg, params_groups):
     return torch.optim.AdamW(params_groups, betas=(cfg.optim.adamw_beta1, cfg.optim.adamw_beta2))
 
 
 def build_schedulers(cfg, epoch_length, model):
-
     lr = dict(
         base_value=cfg.optim["base_lr"],
         final_value=cfg.optim["final_lr"],
@@ -115,11 +96,6 @@ def apply_optim_scheduler(optimizer, lr, wd, last_layer_lr):
         param_group["weight_decay"] = wd * wd_multiplier
         param_group["lr"] = (last_layer_lr if is_last_layer else lr) * lr_multiplier
 
-import torch
-from torch.nn import Module
-import sys
-
-
 def remove_fsdp_layers(module):
     # Recursively traverse the model to find and replace FSDP-wrapped modules
     for name, child in module.named_children():
@@ -129,7 +105,6 @@ def remove_fsdp_layers(module):
             setattr(module, name, child._fsdp_wrapped_module)
             # Recur for nested modules
         remove_fsdp_layers(child)
-
 
 def do_test(cfg, model, iteration):
     new_state_dict = model.teacher.state_dict()
@@ -141,7 +116,6 @@ def do_test(cfg, model, iteration):
         # save teacher checkpoint
         teacher_ckp_path = os.path.join(eval_dir, "teacher_checkpoint.pth")
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
-
 
 def do_train(cfg, model, experience_name):
     model.train()
@@ -254,10 +228,9 @@ def do_train(cfg, model, experience_name):
     remove_fsdp_layers(model.student.backbone.module)
     remove_fsdp_layers(model.teacher.backbone.module)
     remove_fsdp_layers(model.student.dino_head.module)
-    # Print the different data name keys present in train_data_loader and test_data_loader and their data type
 
     # Check if wandb logging is enabled
-    if not is_debugging():
+    if cfg.wandb and not is_debugging():
         wandb.watch(model, log="all")
 
     for epoch in range(1, max_epoch + 1):
@@ -316,7 +289,7 @@ def do_train(cfg, model, experience_name):
             losses_reduced = sum(loss for loss in loss_dict_reduced.values())
 
             # Log metrics to wandb
-            if not is_debugging():
+            if cfg.wandb and not is_debugging():
                 wandb.log(
                     {
                         "lr": lr,
@@ -343,7 +316,7 @@ def do_train(cfg, model, experience_name):
         logger.info("Epoch {} done. Average training loss: {:.4f}".format(epoch, avg_epoch_loss))
 
         # Log average epoch loss to wandb
-        if not is_debugging():
+        if cfg.wandb and not is_debugging():
             wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
         if test:
             encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size * 2, model.embed_dim, device=device)
@@ -364,26 +337,21 @@ def do_train(cfg, model, experience_name):
                     test_losses.append(sum(loss for loss in loss_dict_reduced.values()))
 
                 # Logging
-                if not is_debugging():
+                if cfg.wandb and not is_debugging():
                     wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
             avg_test_loss = sum(test_losses) / len(test_losses)
             logger.info("Epoch {} test done. Average test loss: {:.4f}".format(epoch, avg_test_loss))
-            if not is_debugging():
+            if cfg.wandb and not is_debugging():
                 wandb.log({"avg_test_loss": avg_test_loss})
             if avg_test_loss > last_average_test_loss:
                 logger.info("Early stopping activated because test loss did not improve.")
                 break
             last_average_test_loss = avg_test_loss
-        checkpointer.save( cfg.train.output_dir , experience_name, f"epoch_{epoch}", iteration=iteration)
+        checkpointer.save(cfg.train.output_dir, experience_name, f"epoch_{epoch}")
 
         model.train()
 
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
-
-
-import json
-import time
-
 
 def sanitize_config(cfg):
     sanitized_cfg = {}
@@ -394,7 +362,6 @@ def sanitize_config(cfg):
         except (TypeError, OverflowError):
             sanitized_cfg[k] = str(v)  # Convert non-serializable values to strings
     return sanitized_cfg
-from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup
 
 if __name__ == "__main__":
     if len(sys.argv) >= 2:
@@ -415,7 +382,7 @@ if __name__ == "__main__":
     sanitized_cfg = sanitize_config(cfg)
 
     # Check if wandb logging is enabled in the config and not launched by pydebug
-    if not is_debugging():
+    if cfg.wandb and not is_debugging():
         # Initialize wandb with the sanitized configuration and set the run name
         wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=experience_name)
     apply_scaling_rules_to_cfg(cfg)

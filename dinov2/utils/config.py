@@ -8,7 +8,6 @@ import math
 import logging
 import os
 
-from jax import config
 from omegaconf import OmegaConf
 
 import dinov2.distributed as distributed

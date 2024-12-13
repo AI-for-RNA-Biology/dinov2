@@ -1,605 +1,153 @@
-:new: [2023-10-26] *Added DINOv2 backbones with registers, following [Vision Transformers Need Registers](https://arxiv.org/abs/2309.16588).*
+🆕 [2023-10-26] *Added DINOv2 backbones with registers, following [Vision Transformers Need Registers](https://arxiv.org/abs/2309.16588).*
 
-# DINOv2: Learning Robust Visual Features without Supervision
-
-**[Meta AI Research, FAIR](https://ai.facebook.com/research/)**
-
-Maxime Oquab,
-Timothée Darcet,
-Théo Moutakanni,
-Huy V. Vo,
-Marc Szafraniec,
-Vasil Khalidov,
-Patrick Labatut,
-Armand Joulin,
-Piotr Bojanowski
+# DINOv2 extended pre-training
 
 [[`Paper #1`](https://arxiv.org/abs/2304.07193)] [`Paper #2`](https://arxiv.org/abs/2309.16588)] [[`Blog`](https://ai.facebook.com/blog/dino-v2-computer-vision-self-supervised-learning/)] [[`Demo`](https://dinov2.metademolab.com)] [[`BibTeX`](#citing-dinov2)]
 
-PyTorch implementation and pretrained models for DINOv2. For details, see the papers: **[DINOv2: Learning Robust Visual Features without Supervision](https://arxiv.org/abs/2304.07193)** and **[Vision Transformers Need Registers](https://arxiv.org/abs/2309.16588)**.
+This is a fork from DinoV2 original repo. This code is intended to facilitate extended pre-training.
 
-DINOv2 models produce high-performance visual features that can be directly employed with classifiers as simple as linear layers on a variety of computer vision tasks; these visual features are robust and perform well across domains without any requirement for fine-tuning. The models were pretrained on a dataset of 142 M images without using any labels or annotations.
+## Requirement
 
-https://github.com/facebookresearch/dinov2/assets/60359573/f168823e-7922-415a-b429-578badf5c356
+This code has been developped for linux but may function on other OS.
 
-<div align="center">
-  Visualization of the three first principal components of the patch features of all frames, mapped to RGB values.
-</div>
+First you have to instal the environement:
+
+```bash
+conda env create -f conda.yaml  
+```
+
+You may have a problem with cuml-cu12. This depend on your cuda version. For example if you are using cuda 11.7 you will have to change this line for cuml-cu11.
+
+The code require a GPU to run because of the distributed training functions from dinov2. Ultimatly this should be fixable.
+
+This code log the results using wandb you will need an account in order for the logging to work properly.
+
+## Configuration of your extended pre-training
+
+You can run the training using:
+
+```bash
+PYTHONPATH=$(pwd) python dinov2/train/train.py config_file_name experience_name
+#For example
+PYTHONPATH=$(pwd) python dinov2/train/train.py uni uni_explora
+```
+
+The diffrent configuration are stored in `configs` folder. Args from `ssl_default_config.yaml` will be used if no config file is given and if an argument is not specified in the selected configuration file.
 
 ## Pretrained models
 
-<table style="margin: auto">
+Currently only 2 models are trainable from the get go. In order to train other models you will need to create the corresponding ViT architecture using the yaml and modify the function `def load_weights(student, teacher, args). `
+
+<table>
   <thead>
     <tr>
-      <th>model</th>
-      <th># of<br />params</th>
-      <th>with<br />registers</th>
-      <th>ImageNet<br />k-NN</th>
-      <th>ImageNet<br />linear</th>
-      <th>download</th>
+      <th style="text-align: center;">Name</th>
+      <th style="text-align: center;">Group</th>
+      <th style="text-align: center;">Released</th>
+      <th style="text-align: center;">SSL</th>
+      <th style="text-align: center;">WSIs</th>
+      <th style="text-align: center;">Tiles</th>
+      <th style="text-align: center;">Patients</th>
+      <th style="text-align: center;">Batch size</th>
+      <th style="text-align: center;">Iterations</th>
+      <th style="text-align: center;">Architecture</th>
+      <th style="text-align: center;">Parameters</th>
+      <th style="text-align: center;">Embed dim</th>
+      <th style="text-align: center;">Input size</th>
+      <th style="text-align: center;">Dataset</th>
+      <th style="text-align: center;">Links</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td>ViT-S/14 distilled</td>
-      <td align="right">21 M</td>
-      <td align="center">:x:</td>
-      <td align="right">79.0%</td>
-      <td align="right">81.1%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-S/14 distilled</td>
-      <td align="right">21 M</td>
-      <td align="center">:white_check_mark:</td>
-      <td align="right">79.1%</td>
-      <td align="right">80.9%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-B/14 distilled</td>
-      <td align="right">86 M</td>
-      <td align="center">:x:</td>
-      <td align="right">82.1%</td>
-      <td align="right">84.5%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-B/14 distilled</td>
-      <td align="right">86 M</td>
-      <td align="center">:white_check_mark:</td>
-      <td align="right">82.0%</td>
-      <td align="right">84.6%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-L/14 distilled</td>
-      <td align="right">300 M</td>
-      <td align="center">:x:</td>
-      <td align="right">83.5%</td>
-      <td align="right">86.3%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-L/14 distilled</td>
-      <td align="right">300 M</td>
-      <td align="center">:white_check_mark:</td>
-      <td align="right">83.8%</td>
-      <td align="right">86.7%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-g/14</td>
-      <td align="right">1,100 M</td>
-      <td align="center">:x:</td>
-      <td align="right">83.5%</td>
-      <td align="right">86.5%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_pretrain.pth">backbone only</a></td>
-    </tr>
-    <tr>
-      <td>ViT-g/14</td>
-      <td align="right">1,100 M</td>
-      <td align="center">:white_check_mark:</td>
-      <td align="right">83.7%</td>
-      <td align="right">87.1%</td>
-      <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_reg4_pretrain.pth">backbone only</a></td>
-    </tr>
-  </tbody>
-</table>
-
-### Pretrained backbones (via PyTorch Hub)
-
-Please follow the instructions [here](https://pytorch.org/get-started/locally/) to install PyTorch (the only required dependency for loading the model). Installing PyTorch with CUDA support is strongly recommended.
-
-A corresponding [model card](MODEL_CARD.md) is included in the repository.
-
-```python
-import torch
-
-# DINOv2
-dinov2_vits14 = torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14')
-dinov2_vitb14 = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14')
-dinov2_vitl14 = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitl14')
-dinov2_vitg14 = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitg14')
-
-# DINOv2 with registers
-dinov2_vits14_reg = torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14_reg')
-dinov2_vitb14_reg = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14_reg')
-dinov2_vitl14_reg = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitl14_reg')
-dinov2_vitg14_reg = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitg14_reg')
-```
-
-### Pretrained heads - Image classification
-
-<table style="margin: auto">
-  <thead>
-    <tr>
-      <th rowspan="2">backbone</th>
-      <th rowspan="2">with<br />registers</th>
-      <th>download</th>
-    </tr>
-    <tr>
-      <th>ImageNet</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>ViT-S/14 distilled</td>
-      <td align="center">:x:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_linear4_head.pth">4 layers</a>)
+      <td style="text-align: center;"><a href="https://www.nature.com/articles/s41591-024-02857-3">UNI</a></td>
+      <td style="text-align: center;"><a href="https://faisal.ai">Mahmood Lab</a></td>
+      <td style="text-align: center;">Aug 2023<a href="https://arxiv.org/abs/2308.15474v1">[*]</a></td>
+      <td style="text-align: center;">DINOv2</td>
+      <td style="text-align: center;"><b>100K</b></td>
+      <td style="text-align: center;">100M</td>
+      <td style="text-align: center;"></td>
+      <td style="text-align: center;"></td>
+      <td style="text-align: center;"></td>
+      <td style="text-align: center;">ViT-L</td>
+      <td style="text-align: center;"></td>
+      <td style="text-align: center;">1024</td>
+      <td style="text-align: center;">224</td>
+      <td style="text-align: center;">proprietary (Mass-100K)</td>
+      <td style="text-align: center;">
+        <a href="https://github.com/mahmoodlab/UNI">
+          <img src="https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.x/svgs/brands/github.svg" width="20">
+        </a>
+        <a href="https://huggingface.co/MahmoodLab/UNI">
+          <img src="https://huggingface.co/datasets/huggingface/brand-assets/resolve/main/hf-logo.svg" width="25">
+        </a>
       </td>
     </tr>
     <tr>
-      <td>ViT-S/14 distilled</td>
-      <td align="center">:white_check_mark:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_linear4_head.pth">4 layers</a>)
+      <td style="text-align: center;"><a href="https://arxiv.org/abs/2408.00738">Virchow 2</a></td>
+      <td style="text-align: center;">
+        <a href="https://paige.ai">Paige</a> /
+        <a href="https://www.microsoft.com/en-us/research/lab/microsoft-health-futures">Microsoft</a>
       </td>
-    </tr>
-    <tr>
-      <td>ViT-B/14 distilled</td>
-      <td align="center">:x:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_linear4_head.pth">4 layers</a>)
-    </tr>
-    <tr>
-      <td>ViT-B/14 distilled</td>
-      <td align="center">:white_check_mark:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_linear4_head.pth">4 layers</a>)
-    </tr>
-    <tr>
-      <td>ViT-L/14 distilled</td>
-      <td align="center">:x:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_linear4_head.pth">4 layers</a>)
-    </tr>
-    <tr>
-      <td>ViT-L/14 distilled</td>
-      <td align="center">:white_check_mark:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_linear4_head.pth">4 layers</a>)
-    </tr>
-    <tr>
-      <td>ViT-g/14</td>
-      <td align="center">:x:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_linear4_head.pth">4 layers</a>)
-    </tr>
-    <tr>
-      <td>ViT-g/14</td>
-      <td align="center">:white_check_mark:</td>
-      <td>
-        linear head (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_lreg4_inear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_reg4_linear4_head.pth">4 layers</a>)
-    </tr>
-  </tbody>
-</table>
-
-The (full) classifier models can be loaded via PyTorch Hub:
-
-```python
-import torch
-
-# DINOv2
-dinov2_vits14_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14_lc')
-dinov2_vitb14_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14_lc')
-dinov2_vitl14_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitl14_lc')
-dinov2_vitg14_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitg14_lc')
-
-# DINOv2 with registers
-dinov2_vits14_reg_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vits14_reg_lc')
-dinov2_vitb14_reg_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14_reg_lc')
-dinov2_vitl14_reg_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitl14_reg_lc')
-dinov2_vitg14_reg_lc = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitg14_reg_lc')
-```
-
-### Pretrained heads - Depth estimation
-
-<table style="margin: auto">
-  <thead>
-    <tr>
-      <th rowspan="2">backbone</th>
-      <th colspan="2">download head</th>
-    </tr>
-    <tr>
-      <th>NYUd</th>
-      <th>KITTI</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>ViT-S/14 distilled</td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_nyu_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_nyu_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_nyu_dpt_head.pth">DPT</a>
-      </td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_kitti_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_kitti_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_kitti_dpt_head.pth">DPT</a>
-      </td>
-    </tr>
-    <tr>
-      <td>ViT-B/14 distilled</td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_nyu_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_nyu_dpt_head.pth">DPT</a>
-      </td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_kitti_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_kitti_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_kitti_dpt_head.pth">DPT</a>
-      </td>
-    </tr>
-    <tr>
-      <td>ViT-L/14 distilled</td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_nyu_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_nyu_dpt_head.pth">DPT</a>
-      </td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_kitti_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_kitti_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_kitti_dpt_head.pth">DPT</a>
-      </td>
-    </tr>
-    <tr>
-      <td>ViT-g/14</td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_nyu_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_nyu_dpt_head.pth">DPT</a>
-      </td>
-      <td>
-        linear (<a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_kitti_linear_head.pth">1 layer</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_kitti_linear4_head.pth">4 layers</a>),
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_kitti_dpt_head.pth">DPT</a>
+      <td style="text-align: center;">Aug 2024<a href="https://arxiv.org/abs/2408.00738v1">[*]</a></td>
+      <td style="text-align: center;">DINOv2 (+ ECT and KDE)</td>
+      <td style="text-align: center;"><b>3.1M</b></td>
+      <td style="text-align: center;">2B</td>
+      <td style="text-align: center;">230K</td>
+      <td style="text-align: center;">4096</td>
+      <td style="text-align: center;"></td>
+      <td style="text-align: center;">ViT-H with 4 registers</td>
+      <td style="text-align: center;">632M</td>
+      <td style="text-align: center;">3584</td>
+      <td style="text-align: center;">224</td>
+      <td style="text-align: center;">proprietary (from MSKCC and international sites)</td>
+      <td style="text-align: center;">
+        <a href="https://huggingface.co/paige-ai/Virchow2">
+          <img src="https://huggingface.co/datasets/huggingface/brand-assets/resolve/main/hf-logo.svg" width="25">
+        </a>
       </td>
     </tr>
   </tbody>
 </table>
 
-### Pretrained heads - Semantic segmentation
+## yaml parameters
 
-<table style="margin: auto">
-  <thead>
-    <tr>
-      <th rowspan="2">backbone</th>
-      <th>download model</th>
-      <th colspan="2">download head</th>
-    </tr>
-    <tr>
-      <th>ADE20K</th>
-      <th>ADE20K</th>
-      <th>VOC2012</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>ViT-S/14 distilled</td>
-      <td></td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_ade20k_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_ade20k_ms_head.pth">multi-scale</a>
-      </td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_voc2012_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_voc2012_ms_head.pth">multi-scale</a>
-      </td>
-    </tr>
-    <tr>
-      <td>ViT-B/14 distilled</td>
-      <td></td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_ade20k_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_ade20k_ms_head.pth">multi-scale</a>
-      </td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_voc2012_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_voc2012_ms_head.pth">multi-scale</a>
-      </td>
-    </tr>
-    <tr>
-      <td>ViT-L/14 distilled</td>
-      <td></td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_ade20k_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_ade20k_ms_head.pth">multi-scale</a>
-      </td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_voc2012_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_voc2012_ms_head.pth">multi-scale</a>
-      </td>
-    </tr>
-    <tr>
-      <td>ViT-g/14</td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_ade20k_m2f.pth">Mask2Former</a>
-      </td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_ade20k_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_ade20k_ms_head.pth">multi-scale</a>
-      </td>
-      <td>
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_voc2012_linear_head.pth">linear</a>,
-        <a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_voc2012_ms_head.pth">multi-scale</a>
-      </td>
-    </tr>
-  </tbody>
-</table>
+The class used is HistopathologicalDataset you need to create a folder with your images and  a folder where you are going to save your models specify them in the yaml as
 
-## Installation
-
-The training and evaluation code requires PyTorch 2.0 and [xFormers](https://github.com/facebookresearch/xformers) 0.0.18 as well as a number of other 3rd party packages. Note that the code has only been tested with the specified versions and also expects a Linux environment. To setup all the required dependencies for training and evaluation, please follow the instructions below:
-
-*[conda](https://docs.conda.io/projects/conda/en/latest/user-guide/getting-started.html)* **(Recommended)** - Clone the repository and then create and activate a `dinov2` conda environment using the provided environment definition:
-
-```shell
-conda env create -f conda.yaml
-conda activate dinov2
+```yaml
+train:
+  data_path:
+  output_dir: 
 ```
 
-*[pip](https://pip.pypa.io/en/stable/getting-started/)* - Clone the repository and then use the provided `requirements.txt` to install the dependencies:
+The `wandb` parameter controle if wandb is used for logging or not.
 
-```shell
-pip install -r requirements.txt
+For now there exist only 2 training strategies explora or default full training:
+
+```
+student:
+  train_strategy:
 ```
 
-For dense tasks (depth estimation and semantic segmentation), there are additional dependencies (specific versions of `mmcv` and `mmsegmentation`) which are captured in the `extras` dependency specifications:
+Using this parameters you can controle the kde loss:
 
-*[conda](https://docs.conda.io/projects/conda/en/latest/user-guide/getting-started.html)* **(Recommended)**:
-
-```shell
-conda env create -f conda-extras.yaml
-conda activate dinov2-extras
+```yaml
+dino:
+  kde_loss_weight: 
+  kde_kappa: 
 ```
 
-*[pip](https://pip.pypa.io/en/stable/getting-started/)*:
+The rest of the parameters are standard dino paraameters.
 
-```shell
-pip install -r requirements.txt -r requirements-extras.txt
-```
+## Guide for choosing the parameters
 
-## Data preparation
+The idea is to do extended training so starting with parameters that where used in the end of the pre-training training is generally a good idea. That beeing said I've food that some parameters are capable of performance improovementwith more hyperparameter tuning:
 
-### ImageNet-1k
-
-The root directory of the dataset should hold the following contents:
-
-- `<ROOT>/test/ILSVRC2012_test_00000001.JPEG`
-- `<ROOT>/test/[..]`
-- `<ROOT>/test/ILSVRC2012_test_00100000.JPEG`
-- `<ROOT>/train/n01440764/n01440764_10026.JPEG`
-- `<ROOT>/train/[...]`
-- `<ROOT>/train/n15075141/n15075141_9993.JPEG`
-- `<ROOT>/val/n01440764/ILSVRC2012_val_00000293.JPEG`
-- `<ROOT>/val/[...]`
-- `<ROOT>/val/n15075141/ILSVRC2012_val_00049174.JPEG`
-- `<ROOT>/labels.txt`
-
-The provided dataset implementation expects a few additional metadata files to be present under the extra directory:
-
-- `<EXTRA>/class-ids-TRAIN.npy`
-- `<EXTRA>/class-ids-VAL.npy`
-- `<EXTRA>/class-names-TRAIN.npy`
-- `<EXTRA>/class-names-VAL.npy`
-- `<EXTRA>/entries-TEST.npy`
-- `<EXTRA>/entries-TRAIN.npy`
-- `<EXTRA>/entries-VAL.npy`
-
-These metadata files can be generated (once) with the following lines of Python code:
-
-```python
-from dinov2.data.datasets import ImageNet
-
-for split in ImageNet.Split:
-    dataset = ImageNet(split=split, root="<ROOT>", extra="<EXTRA>")
-    dataset.dump_extra()
-```
-
-Note that the root and extra directories do not have to be distinct directories.
-
-### ImageNet-22k
-
-Please adapt the [dataset class](dinov2/data/datasets/image_net_22k.py) to match your local setup.
-
-<br />
-
-:warning: To execute the commands provided in the next sections for training and evaluation, the `dinov2` package should be included in the Python module search path, i.e. simply prefix the command to run with `PYTHONPATH=.`.
-
-## Training
-
-### Fast setup: training DINOv2 ViT-L/16 on ImageNet-1k
-
-Run DINOv2 training on 4 A100-80GB nodes (32 GPUs) in a SLURM cluster environment with submitit:
-
-```shell
-python dinov2/run/train/train.py \
-    --nodes 4 \
-    --config-file dinov2/configs/train/vitl16_short.yaml \
-    --output-dir <PATH/TO/OUTPUT/DIR> \
-    train.dataset_path=ImageNet:split=TRAIN:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET>
-```
-
-Training time is approximately 1 day and the resulting checkpoint should reach 81.6% on k-NN eval and 82.9% on linear eval.
-
-The training code saves the weights of the teacher in the `eval` folder every 12500 iterations for evaluation.
-
-### Long setup: training DINOv2 ViT-L/14 on ImageNet-22k
-
-Run DINOv2 training on 12 A100-80GB nodes (96 GPUs) in a SLURM cluster environment with submitit:
-
-```shell
-python dinov2/run/train/train.py \
-    --nodes 12 \
-    --config-file dinov2/configs/train/vitl14.yaml \
-    --output-dir <PATH/TO/OUTPUT/DIR> \
-    train.dataset_path=ImageNet22k:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET>
-```
-
-Training time is approximately 3.3 days and the resulting checkpoint should reach 82.0% on k-NN eval and 84.5% on linear eval.
-
-The training code saves the weights of the teacher in the `eval` folder every 12500 iterations for evaluation.
-
-
-## Evaluation
-
-The training code regularly saves the teacher weights. In order to evaluate the model, run the following evaluation on a single node:
-
-### k-NN classification on ImageNet-1k
-
-```shell
-python dinov2/run/eval/knn.py \
-    --config-file <PATH/TO/OUTPUT/DIR>/config.yaml \
-    --pretrained-weights <PATH/TO/OUTPUT/DIR>/eval/training_24999/teacher_checkpoint.pth \
-    --output-dir <PATH/TO/OUTPUT/DIR>/eval/training_24999/knn \
-    --train-dataset ImageNet:split=TRAIN:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET> \
-    --val-dataset ImageNet:split=VAL:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET>
-```
-
-### Logistic regression classification on ImageNet-1k
-
-```shell
-python dinov2/run/eval/log_regression.py \
-    --config-file <PATH/TO/OUTPUT/DIR>/config.yaml \
-    --pretrained-weights <PATH/TO/OUTPUT/DIR>/eval/training_24999/teacher_checkpoint.pth \
-    --output-dir <PATH/TO/OUTPUT/DIR>/eval/training_24999/logreg \
-    --train-dataset ImageNet:split=TRAIN:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET> \
-    --val-dataset ImageNet:split=VAL:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET>
-```
-
-### Linear classification with data augmentation on ImageNet-1k
-
-```shell
-python dinov2/run/eval/linear.py \
-    --config-file <PATH/TO/OUTPUT/DIR>/config.yaml \
-    --pretrained-weights <PATH/TO/OUTPUT/DIR>/eval/training_24999/teacher_checkpoint.pth \
-    --output-dir <PATH/TO/OUTPUT/DIR>/eval/training_24999/linear \
-    --train-dataset ImageNet:split=TRAIN:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET> \
-    --val-dataset ImageNet:split=VAL:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET>
-```
-
-We release the weights from evaluating the different models:
-
-<table style="margin: auto">
-  <tr>
-    <th>model</th>
-    <th>with<br />registers</th>
-    <th>ImageNet<br />top-1</th>
-    <th>linear evaluation</th>
-  </tr>
-  <tr>
-    <td>ViT-S/14 distilled</td>
-    <td align="center">:x:</td>
-    <td align="right">81.1%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-S/14 distilled</td>
-    <td align="center">:white_check_mark:</td>
-    <td align="right">80.8%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-B/14 distilled</td>
-    <td align="center">:x:</td>
-    <td align="right">84.5%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-B/14 distilled</td>
-    <td align="center">:white_check_mark:</td>
-    <td align="right">84.4%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-L/14 distilled</td>
-    <td align="center">:x:</td>
-    <td align="right">86.3%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-L/14 distilled</td>
-    <td align="center">:white_check_mark:</td>
-    <td align="right">86.5%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-g/14</td>
-    <td align="center">:x:</td>
-    <td align="right">86.5%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_linear_head.pth">linear head weights</a></td>
-  </tr>
-  <tr>
-    <td>ViT-g/14</td>
-    <td align="center">:white_check_mark:</td>
-    <td align="right">87.0%</td>
-    <td><a href="https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_reg4_linear_head.pth">linear head weights</a></td>
-  </tr>
-</table>
-
-The performance of the provided pretrained model weights can be evaluated as follows on ImageNet-1k:
-
-```shell
-python dinov2/run/eval/linear.py \
-    --config-file dinov2/configs/eval/vitg14_pretrain.yaml \
-    --pretrained-weights https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_pretrain.pth \
-    --train-dataset ImageNet:split=TRAIN:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET> \
-    --val-dataset ImageNet:split=VAL:root=<PATH/TO/DATASET>:extra=<PATH/TO/DATASET>
-```
-
-## Notebooks
-
-A few notebooks are provided to help the community leverage the models and code:
-
-<ul>
-  <li><a href="https://github.com/facebookresearch/dinov2/blob/main/notebooks/depth_estimation.ipynb">Depth estimation</a> - How to load and use the depth heads in combination with a matching backbone via mmcv</li>
-  <li><a href="https://github.com/facebookresearch/dinov2/blob/main/notebooks/semantic_segmentation.ipynb">Semantic segmentation</a> - How to load and use the segmentation heads in combination with a matching backbone via mmcv, and also how to load and use the Mask2Former-based segmentation model trained on ADE20K</li>
-</ul>
-
-## License
-
-DINOv2 code and model weights are released under the Apache License 2.0. See [LICENSE](LICENSE) for additional details.
-
-## Contributing
-
-See [contributing](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+The learning rate is completly diffrent from 
 
 ## Citing DINOv2
 
-If you find this repository useful, please consider giving a star :star: and citation :t-rex::
+If you find this repository useful, please consider giving a star ⭐️ and citation :t-rex::
 
 ```
 @misc{oquab2023dinov2,

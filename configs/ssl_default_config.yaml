@@ -1,6 +1,7 @@
+wandb: true
 dino:
   loss_weight: 1.0
-  head_n_prototypes: 4096
+  head_n_prototypes: 16384
   head_bottleneck_dim: 256
   head_nlayers: 3
   head_hidden_dim: 2048
@@ -13,13 +14,10 @@ ibot:
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]
   separate_head: False
-  head_n_prototypes: 4096
+  head_n_prototypes: 16384
   head_bottleneck_dim: 256
   head_nlayers: 3
   head_hidden_dim: 2048
-
-MODEL:
-  WEIGHTS: ''
 
 crops:
   global_crops_scale: [0.32, 1.0]
@@ -31,7 +29,7 @@ crops:
 
 
 optim:
-  epochs: 2
+  epochs: 1
   weight_decay: 0.04
   weight_decay_end: 0.4
   base_lr: 0.0005
@@ -45,11 +43,10 @@ optim:
   adamw_beta2: 0.999
 
 train:
-  batch_size: 40
+  batch_size: 30
   split: 0.95
-  dataset_path: HistoDataset
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/TCGA-BRCA
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/pretrained_models
+  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/her2_final_without_A
+  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models
   seed: 0
   num_workers: 4
   cache_dataset: True
@@ -57,7 +54,7 @@ train:
   test: False
 
 student:
-  train_strategy: explora
+  train_strategy: explor
   arch: vit_large
   patch_size: 16
   drop_path_rate: 0.3
@@ -119,6 +116,3 @@ compute_precision:
         param_dtype: fp16
         reduce_dtype: fp16
         buffer_dtype: fp32
-
-pipeline_name: better_explora
-retrained_model_path: epoch_1.pth
