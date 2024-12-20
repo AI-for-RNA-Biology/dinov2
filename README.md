@@ -112,7 +112,7 @@ Currently only 2 models are trainable from the get go. In order to train other m
 
 ## yaml parameters
 
-The class used is HistopathologicalDataset you need to create a folder with your images and  a folder where you are going to save your models specify them in the yaml as
+The class used is HistopathologicalDataset you need to create a folder with your images and a folder where you are going to save your models specify them in the yaml as
 
 ```yaml
 train:
@@ -122,11 +122,12 @@ train:
 
 The `wandb` parameter controle if wandb is used for logging or not.
 
-For now there exist only 2 training strategies explora or default full training:
+For now there exist only 2 training strategies explora or default full training there is also a parameter to controle wich pretrained model you are using.
 
 ```
 student:
   train_strategy:
+  pretrained_weights:
 ```
 
 Using this parameters you can controle the kde loss:
@@ -141,9 +142,11 @@ The rest of the parameters are standard dino paraameters.
 
 ## Guide for choosing the parameters
 
-The idea is to do extended training so starting with parameters that where used in the end of the pre-training training is generally a good idea. That beeing said I've food that some parameters are capable of performance improovementwith more hyperparameter tuning:
+Taking the same parameters from pre-training is a good idea in generql. That beeing said, I've found that some parameters are capable of performance improovement with more hyperparameter tuning:
 
-The learning rate is completly diffrent from 
+1. Learning rate: is controled by a cosine scheduler there is no warmup time because it's not usefull for an extended pre-training. You will have to find it yourself it can be vastly different than the one used for pre-training.
+2. Batch_size can be extremely lower than during pre-training given the lower diversity of the data. I have found success with a 16 batch_size.
+3. Momentum and weight decay are crutial in general using a con (it's not a continuation)
 
 ## Citing DINOv2
 

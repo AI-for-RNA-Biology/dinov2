@@ -75,6 +75,7 @@ def load_weights(student, teacher, args):
             "hf-hub:paige-ai/Virchow2", pretrained=True, mlp_layer=SwiGLUPacked, act_layer=torch.nn.SiLU
         )
         flip_ftow = True
+      
     elif args.pretrained_weights:
             print("Loading weights from", os.path.join("/pretrained_models", args.pretrained_weights))
             student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))

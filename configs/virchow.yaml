@@ -1,10 +1,10 @@
 dino:
   loss_weight: 1.0
-  head_n_prototypes: 131072  # Updated from 65536
+  head_n_prototypes: 16384  # Updated from 65536
   head_bottleneck_dim: 384   # Updated from 256
   head_nlayers: 3
   head_hidden_dim: 2048
-  koleo_loss_weight: 0.1
+  koleo_loss_weight: 0
   kde_loss_weight: 0.05
   kde_kappa: 5
 
@@ -13,13 +13,10 @@ ibot:
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]
   separate_head: False
-  head_n_prototypes: 131072  # Updated from 65536
+  head_n_prototypes: 16384  # Updated from 65536
   head_bottleneck_dim: 384   # Updated from 256
   head_nlayers: 3
   head_hidden_dim: 2048
-
-MODEL:
-  WEIGHTS: ''
 
 crops:
   global_crops_scale: [0.32, 1.0]
@@ -30,20 +27,20 @@ crops:
 
 optim:
   base_lr: 0.0005
+  epochs: 5
 train:
-  batch_size: 13
-  split: 0.95
+  batch_size: 10
   dataset_path: HistoDataset
   data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/pretrained_models
+  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models
   seed: 0
   num_workers: 4
   cache_dataset: True
-  centering: sinkhorn_knopp           # Updated to match "Sinkhorn centering"
+  centering: centering         # Updated to match "Sinkhorn centering"
   test: False
 
 student:
-  train_strategy: explora
+  train_strategy: full
   arch: vit_huge
   patch_size: 14              # Updated from 16
   mlp_ratio: 4   

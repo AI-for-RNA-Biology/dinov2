@@ -372,7 +372,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3:
         experience_name = sys.argv[2]
     else:
-        experience_name = input("Please enter the experience name: ")
+        experience_name = sys.argv[1]
 
     print(f"Using experience name: {experience_name}")
     cfg = get_cfg_from_file(config_file)

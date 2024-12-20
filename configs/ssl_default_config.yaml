@@ -45,7 +45,7 @@ optim:
 train:
   batch_size: 30
   split: 0.95
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/her2_final_without_A
+  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
   output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models
   seed: 0
   num_workers: 4
@@ -54,7 +54,7 @@ train:
   test: False
 
 student:
-  train_strategy: explor
+  train_strategy: full
   arch: vit_large
   patch_size: 16
   drop_path_rate: 0.3

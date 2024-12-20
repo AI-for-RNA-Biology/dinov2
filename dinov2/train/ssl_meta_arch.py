@@ -11,7 +11,6 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from dinov2 import loss
 from dinov2.loss import DINOLoss, iBOTPatchLoss, KoLeoLoss, KDELoss
 from dinov2.models import build_model_from_cfg
 from dinov2.layers import DINOHead
