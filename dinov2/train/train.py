@@ -8,7 +8,6 @@ import torch
 import torchvision
 import warnings
 from functools import partial
-from dinov2.data.samplers import EpochSampler
 from dinov2.fsdp import FSDPCheckpointer
 from fvcore.common.checkpoint import PeriodicCheckpointer
 from dinov2.data import (
@@ -117,81 +116,19 @@ def do_test(cfg, model, iteration):
         teacher_ckp_path = os.path.join(eval_dir, "teacher_checkpoint.pth")
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
 
-def do_train(cfg, model, experience_name):
+
+def do_train(cfg, model, experience_name, train_dataset, test_dataset=None):
     model.train()
-    inputs_dtype = torch.half
-    fp16_scaler = model.fp16_scaler  # for mixed precision training
-
-    start_iter = 0
-    # setup data preprocessing
-
-    img_size = cfg.crops.global_crops_size
-    patch_size = cfg.student.patch_size
-    n_tokens = (img_size // patch_size) ** 2
-    mask_generator = MaskingGenerator(
-        input_size=(img_size // patch_size, img_size // patch_size),
-        max_num_patches=0.5 * img_size // patch_size * img_size // patch_size,
-    )
-
-    data_transform = DataAugmentationDINO(
-        cfg.crops.global_crops_scale,
-        cfg.crops.local_crops_scale,
-        cfg.crops.local_crops_number,
-        global_crops_size=cfg.crops.global_crops_size,
-        local_crops_size=cfg.crops.local_crops_size,
-        use_ect=cfg.crops.use_ect,
-    )
-
-    collate_fn = partial(
-        collate_data_and_cast,
-        mask_ratio_tuple=cfg.ibot.mask_ratio_min_max,
-        mask_probability=cfg.ibot.mask_sample_probability,
-        n_tokens=n_tokens,
-        mask_generator=mask_generator,
-        dtype=inputs_dtype,
-    )
-    test = cfg.train.test
-    # setup data loaders
-    if test:
-        train_dataset, test_dataset = make_dataset(
-            data_path=cfg.train.data_path,
-            split=cfg.train.split,
-            transform=data_transform,
-            target_transform=lambda _: (),
-            test=cfg.train.test,
-        )
-    else:
-        train_dataset = make_dataset(
-            data_path=cfg.train.data_path,
-            split=cfg.train.split,
-            transform=data_transform,
-            target_transform=lambda _: (),
-            test=cfg.train.test,
-        )
-
-    sampler_type = SamplerType.EPOCH
     train_data_loader = make_data_loader(
         dataset=train_dataset,
         batch_size=cfg.train.batch_size,
-        num_workers=cfg.train.num_workers,
-        shuffle=True,
-        seed=start_iter,  # TODO: Fix this -- cfg.train.seed
-        sampler_type=sampler_type,
-        sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size,
-        drop_last=True,
-        collate_fn=collate_fn,
+        cfg=cfg,
     )
-    if test:
+    if cfg.train.test:
         test_data_loader = make_data_loader(
             dataset=test_dataset,
             batch_size=cfg.train.batch_size,
-            num_workers=cfg.train.num_workers,
-            shuffle=False,
-            seed=start_iter,  # TODO: Fix this -- cfg.train.seed
-            sampler_type=sampler_type,
-            sampler_advance=0,  # TODO: Fix this -- start_iter * cfg.train.batch_size,
-            drop_last=True,
-            collate_fn=collate_fn,
+            cfg=cfg,
         )
     epoch_length = len(train_data_loader)
 
@@ -219,9 +156,8 @@ def do_train(cfg, model, experience_name):
         max_to_keep=3,
     )
 
-    iteration = start_iter
+    iteration = 0
     last_average_test_loss = math.inf
-    logger.info("Starting training from iteration {}".format(start_iter))
     metrics_file = os.path.join(cfg.train.output_dir, "training_metrics.json")
     metric_logger = MetricLogger(delimiter="  ", output_file=metrics_file)
     header = "Training"
@@ -353,6 +289,7 @@ def do_train(cfg, model, experience_name):
 
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
+
 def sanitize_config(cfg):
     sanitized_cfg = {}
     for k, v in cfg.items():
@@ -362,19 +299,22 @@ def sanitize_config(cfg):
         except (TypeError, OverflowError):
             sanitized_cfg[k] = str(v)  # Convert non-serializable values to strings
     return sanitized_cfg
+import timm
+from timm.layers import SwiGLUPacked
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 2:
-        config_file = sys.argv[1]
-    else:
-        config_file = "ssl_default_config"
-    print(f"Using config file: {config_file}")
     if len(sys.argv) >= 3:
         experience_name = sys.argv[2]
-    else:
+        config_file = sys.argv[1]
+    if len(sys.argv) >= 2:
         experience_name = sys.argv[1]
-
+        config_file = sys.argv[1]
+    else:
+        experience_name = "ssl_default"
+        config_file = "ssl_default_config"
+    print(f"Using config file: {config_file}")
     print(f"Using experience name: {experience_name}")
+
     cfg = get_cfg_from_file(config_file)
     default_setup()
 
@@ -389,5 +329,12 @@ if __name__ == "__main__":
 
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
     model.prepare_for_distributed_training()
+    # setup data loaders
 
-    do_train(cfg, model, experience_name)
+    train_dataset = make_dataset(
+        data_path=cfg.train.data_path,
+        split=cfg.train.split,
+        target_transform=lambda _: (),
+        test=cfg.train.test,
+    )
+    do_train(cfg, model, experience_name, train_dataset)

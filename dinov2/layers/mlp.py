@@ -11,7 +11,7 @@
 from typing import Callable, Optional
 
 from torch import Tensor, nn
-
+import torch
 
 class Mlp(nn.Module):
     def __init__(

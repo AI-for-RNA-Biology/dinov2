@@ -45,8 +45,9 @@ optim:
 train:
   batch_size: 30
   split: 0.95
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models
+  data_path: /idiap/temp/avernhes/digitalhistopathology/dinov2/data/patch_camelyon
+  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/models
+  embed_dim: 1024
   seed: 0
   num_workers: 4
   cache_dataset: True

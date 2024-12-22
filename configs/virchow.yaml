@@ -29,7 +29,7 @@ optim:
   base_lr: 0.0005
   epochs: 5
 train:
-  batch_size: 10
+  batch_size: 16
   dataset_path: HistoDataset
   data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
   output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models
@@ -40,7 +40,7 @@ train:
   test: False
 
 student:
-  train_strategy: full
+  train_strategy: explora
   arch: vit_huge
   patch_size: 14              # Updated from 16
   mlp_ratio: 4   

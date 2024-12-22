@@ -96,9 +96,9 @@ class FSDPCheckpointer(Checkpointer):
         os.makedirs(save_dir, exist_ok=True)
         save_file = os.path.join(save_dir, basename)
 
-
         self.logger.info("Saving checkpoint to {}".format(save_file))
-        torch.save(self.model.student.backbone.module, save_file)
+        model = self.model.student.backbone.module.merge_and_unload()
+        torch.save(model, save_file)
 
     def load(self, *args, **kwargs):
         return super().load(*args, **kwargs)

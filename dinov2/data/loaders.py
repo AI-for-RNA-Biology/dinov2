@@ -7,12 +7,13 @@ import logging
 from enum import Enum
 from typing import Any, Callable, List, Optional, TypeVar
 
+from cv2 import resize
 from numpy import double
 import torch
 from torch.utils.data import Sampler
 
 from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
-
+from dinov2.data.datasets.HDF5Dataset import HDF5Dataset, SSLHDF5Dataset
 from .datasets import ImageNet, ImageNet22k
 from .samplers import EpochSampler, InfiniteSampler, ShardedInfiniteSampler
 
@@ -68,14 +69,13 @@ def _parse_dataset_str(dataset_str: str):
 import os
 from typing import Callable, Optional
 import random
+from dinov2.data.datasets.HDF5Dataset import HDF5Dataset
+from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
+from dinov2.data.augmentations import DataAugmentationDINO, DataAugmentationSupervised, DataAugmentationResize
 
 
 def make_dataset(
-    data_path: str,
-    split: double,
-    transform: Optional[Callable] = None,
-    target_transform: Optional[Callable] = None,
-    test: bool = False,
+    cfg,
 ):
     """
     Creates a dataset with the specified parameters.
@@ -89,22 +89,60 @@ def make_dataset(
     Returns:
         The created dataset.
     """
-    
-    images_files = [f for f in os.listdir(data_path) if f.lower().endswith(('.png', '.jpg', '.jpeg', '.tiff', '.bmp', '.gif'))]
+    data_transform = DataAugmentationDINO(
+        cfg.crops.global_crops_scale,
+        cfg.crops.local_crops_scale,
+        cfg.crops.local_crops_number,
+        global_crops_size=cfg.crops.global_crops_size,
+        local_crops_size=cfg.crops.local_crops_size,
+    )
+    transform_resize = DataAugmentationResize(
+        cfg.crops.global_crops_size,
+    )
+    if "camelyon" in cfg.train.data_path:
+        transform_supervised = DataAugmentationSupervised(
+            cfg.crops.global_crops_size,
+            cfg.crops.global_crops_scale,
+        )
+
+        x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
+        y_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_y.h5")
+        train_dataset = HDF5Dataset(x_train_path, y_train_path, transform_supervised)
+
+        x_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_x.h5")
+        y_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_y.h5")
+        test_dataset = HDF5Dataset(x_test_path, y_test_path, transform_resize)
+
+        x_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_x.h5")
+        y_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_y.h5")
+        validation_dataset = HDF5Dataset(x_validation_path, y_validation_path, transform_resize)
+
+        ssl_dataset = SSLHDF5Dataset(
+            [x_train_path, x_test_path, x_validation_path],
+            transform=data_transform,
+        )
+
+        return ssl_dataset, train_dataset, test_dataset, validation_dataset
+
+    images_files = [
+        f
+        for f in os.listdir(cfg.train.data_path)
+        if f.lower().endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif"))
+    ]
     random.shuffle(images_files)
-    if test:
+    if cfg.train.data_path:
         test_patient_letter = random.sample("BCDEFGH")
-        
+
         train_images = [image for image in images_files if image[0] not in test_patient_letter]
         test_images = [image for image in images_files if image[0] in test_patient_letter]
     else:
         train_images = images_files
-    train_dataset = HistopathologicalDataset(data_path, train_images, transform=transform)
-    if test:
-        test_dataset = HistopathologicalDataset(data_path, test_images, transform=transform)
+    train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=data_transform)
+    if cfg.train.test:
+        test_dataset = HistopathologicalDataset(cfg.train.data_path, test_images, transform=transform_resize)
 
     logger.info(f"# of training samples: {len(train_dataset):,d}")
-    if test:
+    if cfg.train.test:
         logger.info(f"# of testing samples: {len(test_dataset):,d}")
 
         return train_dataset, test_dataset
@@ -176,21 +214,15 @@ def _make_sampler(
 
 
 T = TypeVar("T")
+from functools import partial
 
 
 def make_data_loader(
     *,
     dataset,
     batch_size: int,
-    num_workers: int,
-    shuffle: bool = True,
-    seed: int = 0,
-    sampler_type: Optional[SamplerType] = SamplerType.INFINITE,
-    sampler_size: int = -1,
-    sampler_advance: int = 0,
-    drop_last: bool = True,
-    persistent_workers: bool = False,
-    collate_fn: Optional[Callable[[List[T]], Any]] = None,
+    collate_fn: Callable[[List[T]], Any],
+    cfg,
 ):
     """
     Creates a data loader with the specified parameters.
@@ -208,14 +240,32 @@ def make_data_loader(
         persistent_workers: maintain the workers Dataset instances alive after a dataset has been consumed once.
         collate_fn: Function that performs batch collation
     """
+    # setup data preprocessing
+    from dinov2.data import (
+        SamplerType,
+        collate_data_and_cast,
+        DataAugmentationDINO,
+        MaskingGenerator,
+    )
 
+    img_size = cfg.crops.global_crops_size
+    patch_size = cfg.student.patch_size
+    n_tokens = (img_size // patch_size) ** 2
+    mask_generator = MaskingGenerator(
+        input_size=(img_size // patch_size, img_size // patch_size),
+        max_num_patches=0.5 * img_size // patch_size * img_size // patch_size,
+    )
+
+    test = cfg.train.test
+
+    sampler_type = SamplerType.EPOCH
     sampler = _make_sampler(
         dataset=dataset,
         type=sampler_type,
-        shuffle=shuffle,
-        seed=seed,
-        size=sampler_size,
-        advance=sampler_advance,
+        shuffle=True,
+        seed=42,
+        size=-1,
+        advance=0,
     )
 
     logger.info("using PyTorch data loader")
@@ -223,10 +273,10 @@ def make_data_loader(
         dataset,
         sampler=sampler,
         batch_size=batch_size,
-        num_workers=num_workers,
+        num_workers=cfg.train.num_workers,
         pin_memory=True,
-        drop_last=drop_last,
-        persistent_workers=persistent_workers,
+        drop_last=True,
+        persistent_workers=False,
         collate_fn=collate_fn,
     )
 
