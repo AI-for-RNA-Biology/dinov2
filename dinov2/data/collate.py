@@ -8,11 +8,9 @@ import random
 
 
 def collate_data_and_cast(samples_list, mask_ratio_tuple, mask_probability, dtype, n_tokens=None, mask_generator=None):
-    # dtype = torch.half  # TODO: Remove
 
     n_local_crops = len(samples_list[0]["local_crops"])
     n_global_crops = len(samples_list[0]["global_crops"])
-
 
     collated_global_crops = torch.stack([s["global_crops"][i] for i in range(n_global_crops) for s in samples_list])
 

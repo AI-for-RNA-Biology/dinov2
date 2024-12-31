@@ -11,12 +11,8 @@ from functools import partial
 from dinov2.fsdp import FSDPCheckpointer
 from fvcore.common.checkpoint import PeriodicCheckpointer
 from dinov2.data import (
-    SamplerType,
     make_data_loader,
     make_dataset,
-    collate_data_and_cast,
-    DataAugmentationDINO,
-    MaskingGenerator,
 )
 import dinov2.distributed as distributed
 from dinov2.logging import MetricLogger
@@ -119,6 +115,7 @@ def do_test(cfg, model, iteration):
 
 def do_train(cfg, model, experience_name, train_dataset, test_dataset=None):
     model.train()
+    fp16_scaler = model.fp16_scaler
     train_data_loader = make_data_loader(
         dataset=train_dataset,
         batch_size=cfg.train.batch_size,
@@ -254,7 +251,7 @@ def do_train(cfg, model, experience_name, train_dataset, test_dataset=None):
         # Log average epoch loss to wandb
         if cfg.wandb and not is_debugging():
             wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
-        if test:
+        if cfg.train.test:
             encodings = torch.empty(len(test_data_loader) * cfg.train.batch_size * 2, model.embed_dim, device=device)
             # test loop
             test_losses = []
@@ -316,6 +313,9 @@ if __name__ == "__main__":
     print(f"Using experience name: {experience_name}")
 
     cfg = get_cfg_from_file(config_file)
+    train_dataset,_,_,_ = make_dataset(
+        cfg=cfg,
+    )
     default_setup()
 
     # Sanitize the configuration object
@@ -331,10 +331,5 @@ if __name__ == "__main__":
     model.prepare_for_distributed_training()
     # setup data loaders
 
-    train_dataset = make_dataset(
-        data_path=cfg.train.data_path,
-        split=cfg.train.split,
-        target_transform=lambda _: (),
-        test=cfg.train.test,
-    )
+
     do_train(cfg, model, experience_name, train_dataset)

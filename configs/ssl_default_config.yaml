@@ -1,4 +1,5 @@
 wandb: true
+skip_extended_pre_training: True
 dino:
   loss_weight: 1.0
   head_n_prototypes: 16384
@@ -43,9 +44,9 @@ optim:
   adamw_beta2: 0.999
 
 train:
-  batch_size: 30
+  batch_size: 40
   split: 0.95
-  data_path: /idiap/temp/avernhes/digitalhistopathology/dinov2/data/patch_camelyon
+  data_path: ./wilds
   output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/models
   embed_dim: 1024
   seed: 0
@@ -55,7 +56,7 @@ train:
   test: False
 
 student:
-  train_strategy: full
+  train_strategy: explora
   arch: vit_large
   patch_size: 16
   drop_path_rate: 0.3

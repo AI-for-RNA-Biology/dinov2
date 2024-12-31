@@ -9,14 +9,19 @@ from typing import Any, Callable, List, Optional, TypeVar
 
 from cv2 import resize
 from numpy import double
+from sympy import Q, frac
+import test
 import torch
 from torch.utils.data import Sampler
 
+from dinov2 import data
 from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
 from dinov2.data.datasets.HDF5Dataset import HDF5Dataset, SSLHDF5Dataset
 from .datasets import ImageNet, ImageNet22k
 from .samplers import EpochSampler, InfiniteSampler, ShardedInfiniteSampler
-
+from wilds import get_dataset
+from wilds.common.data_loaders import get_train_loader
+from wilds.datasets.wilds_dataset import WILDSSubset
 
 logger = logging.getLogger("dinov2")
 
@@ -72,10 +77,21 @@ import random
 from dinov2.data.datasets.HDF5Dataset import HDF5Dataset
 from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
 from dinov2.data.augmentations import DataAugmentationDINO, DataAugmentationSupervised, DataAugmentationResize
+import numpy as np
+
+
+class WILDSSubsetNoLabels(WILDSSubset):
+    def __getitem__(self, idx):
+        x, _, metadata = self.dataset[self.indices[idx]]
+        if self.transform is not None:
+            x = self.transform(x)
+
+        return x
 
 
 def make_dataset(
     cfg,
+    supervised: bool = True,
 ):
     """
     Creates a dataset with the specified parameters.
@@ -89,7 +105,7 @@ def make_dataset(
     Returns:
         The created dataset.
     """
-    data_transform = DataAugmentationDINO(
+    dino_transform = DataAugmentationDINO(
         cfg.crops.global_crops_scale,
         cfg.crops.local_crops_scale,
         cfg.crops.local_crops_number,
@@ -99,31 +115,51 @@ def make_dataset(
     transform_resize = DataAugmentationResize(
         cfg.crops.global_crops_size,
     )
+    transform_supervised = DataAugmentationSupervised(
+        cfg.crops.global_crops_size,
+        cfg.crops.global_crops_scale,
+    )
     if "camelyon" in cfg.train.data_path:
-        transform_supervised = DataAugmentationSupervised(
-            cfg.crops.global_crops_size,
-            cfg.crops.global_crops_scale,
-        )
-
         x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
-        y_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_y.h5")
-        train_dataset = HDF5Dataset(x_train_path, y_train_path, transform_supervised)
+        if supervised:
 
-        x_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_x.h5")
-        y_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_y.h5")
-        test_dataset = HDF5Dataset(x_test_path, y_test_path, transform_resize)
+            y_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_y.h5")
+            train_dataset = HDF5Dataset(x_train_path, y_train_path, transform_supervised)
 
-        x_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_x.h5")
-        y_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_y.h5")
-        validation_dataset = HDF5Dataset(x_validation_path, y_validation_path, transform_resize)
+            x_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_x.h5")
+            y_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_y.h5")
+            test_dataset = HDF5Dataset(x_test_path, y_test_path, transform_resize)
+
+            x_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_x.h5")
+            y_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_y.h5")
+            validation_dataset = HDF5Dataset(x_validation_path, y_validation_path, transform_resize)
 
         ssl_dataset = SSLHDF5Dataset(
             [x_train_path, x_test_path, x_validation_path],
-            transform=data_transform,
+            transform=dino_transform,
         )
+        if supervised:
+            return ssl_dataset, train_dataset, test_dataset, validation_dataset
+        else:
+            return ssl_dataset
+    if "wilds" in cfg.train.data_path:
 
-        return ssl_dataset, train_dataset, test_dataset, validation_dataset
-
+        dataset = get_dataset(dataset="camelyon17", download=True)
+        split_idx = list(range(len(dataset)))
+        frac = 0.1
+        if frac < 1.0:
+            # Randomly sample a fraction of the split
+            num_to_retain = int(np.round(float(len(split_idx)) * frac))
+            split_idx = np.sort(np.random.permutation(split_idx)[:num_to_retain])
+        # Initialize the WILDSSubset with the dataset, all indices, and the transform
+        ssl_dataset = WILDSSubsetNoLabels(dataset, split_idx, transform=dino_transform)
+        if supervised:
+            train_dataset = dataset.get_subset("train", transform=transform_supervised)
+            test_dataset = dataset.get_subset("test", transform=transform_resize)
+            validation_dataset = dataset.get_subset("val", transform=transform_resize)
+            return ssl_dataset, train_dataset, test_dataset, validation_dataset
+        else:
+            return ssl_dataset
     images_files = [
         f
         for f in os.listdir(cfg.train.data_path)
@@ -137,7 +173,7 @@ def make_dataset(
         test_images = [image for image in images_files if image[0] in test_patient_letter]
     else:
         train_images = images_files
-    train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=data_transform)
+    train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=dino_transform)
     if cfg.train.test:
         test_dataset = HistopathologicalDataset(cfg.train.data_path, test_images, transform=transform_resize)
 
@@ -221,7 +257,6 @@ def make_data_loader(
     *,
     dataset,
     batch_size: int,
-    collate_fn: Callable[[List[T]], Any],
     cfg,
 ):
     """
@@ -244,7 +279,6 @@ def make_data_loader(
     from dinov2.data import (
         SamplerType,
         collate_data_and_cast,
-        DataAugmentationDINO,
         MaskingGenerator,
     )
 
@@ -255,7 +289,14 @@ def make_data_loader(
         input_size=(img_size // patch_size, img_size // patch_size),
         max_num_patches=0.5 * img_size // patch_size * img_size // patch_size,
     )
-
+    collate_fn = partial(
+        collate_data_and_cast,
+        mask_ratio_tuple=cfg.ibot.mask_ratio_min_max,
+        mask_probability=cfg.ibot.mask_sample_probability,
+        n_tokens=n_tokens,
+        mask_generator=mask_generator,
+        dtype=torch.half,
+    )
     test = cfg.train.test
 
     sampler_type = SamplerType.EPOCH
@@ -276,7 +317,6 @@ def make_data_loader(
         num_workers=cfg.train.num_workers,
         pin_memory=True,
         drop_last=True,
-        persistent_workers=False,
         collate_fn=collate_fn,
     )
 
