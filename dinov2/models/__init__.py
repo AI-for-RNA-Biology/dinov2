@@ -75,14 +75,12 @@ def load_weights(student, teacher, args):
             "hf-hub:paige-ai/Virchow2", pretrained=True, mlp_layer=SwiGLUPacked, act_layer=torch.nn.SiLU
         )
         flip_ftow = True
-            # Define a new class method for the forward pass
-        torch.save(model, "/idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models/virchow/virchow.pth")
 
       
     elif args.pretrained_weights:
-            print("Loading weights from", os.path.join("/pretrained_models", args.pretrained_weights))
-            student.load_state_dict(torch.load(os.path.join('/pretrained_models',args.pretrained_weights)))
-            teacher.load_state_dict(torch.load(os.path.join("/pretrained_models", args.pretrained_weights)))
+            print("Loading weights from", os.path.join("/models", args.pretrained_weights))
+            student.load_state_dict(torch.load(os.path.join('/models',args.pretrained_weights)))
+            teacher.load_state_dict(torch.load(os.path.join("/models", args.pretrained_weights)))
             # Load the modified state_dict into the student and teacher models
 
             student.load_state_dict(new_state_dict)

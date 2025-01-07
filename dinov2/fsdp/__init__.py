@@ -87,7 +87,7 @@ import torch
 
 import os
 from typing import Any
-
+from peft import LoraModel
 class FSDPCheckpointer(Checkpointer):
 
     def save(self,output_dir, experience_name, name: str) -> None:
@@ -97,11 +97,14 @@ class FSDPCheckpointer(Checkpointer):
         save_file = os.path.join(save_dir, basename)
 
         self.logger.info("Saving checkpoint to {}".format(save_file))
-        model = self.model.student.backbone.module.merge_and_unload()
+        if self.model.student.backbone.module is LoraModel:
+            model = self.model.student.backbone.module.merge_and_unload()
+        else:
+            model = self.model.student.backbone.module
         torch.save(model, save_file)
 
     def load(self, *args, **kwargs):
-        return super().load(*args, **kwargs)
+        return self.model.student.backbone.module.merge_and_unload()
 
     def has_checkpoint(self) -> bool:
         save_file = os.path.join(self.save_dir, "last_checkpoint")

@@ -30,15 +30,9 @@ optim:
   epochs: 5
 train:
   batch_size: 16
-  dataset_path: HistoDataset
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/pretrained_models
-  seed: 0
-  num_workers: 4
-  cache_dataset: True
   centering: centering         # Updated to match "Sinkhorn centering"
-  test: False
-
+  embed_dim: 1280
+  
 student:
   train_strategy: explora
   arch: vit_huge
@@ -59,7 +53,6 @@ student:
   block_chunks: 4
   depth: 32
   num_heads: 16
-  embed_dim: 1280
   
 teacher:
   momentum_teacher: 0.996

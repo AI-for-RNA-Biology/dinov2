@@ -63,7 +63,7 @@ train:
   batch_size: 32
   dataset_path: HistoDataset
   data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/pretrained_models
+  output_dir: /idiap/temp/avernhes/digitalhistopathology/models
   saveckp_freq: 20
   seed: 0
   num_workers: 4

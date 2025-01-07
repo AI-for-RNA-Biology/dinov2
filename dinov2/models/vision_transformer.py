@@ -323,12 +323,14 @@ class DinoVisionTransformer(nn.Module):
             return tuple(zip(outputs, class_tokens))
         return tuple(outputs)
 
-    def forward(self, *args, is_training=False, **kwargs):
+    def forward(self, *args, is_training=False,patch_token = False, **kwargs):
         ret = self.forward_features(*args, **kwargs)
         if is_training:
             return ret
+        elif patch_token:
+            return ret["x_norm_clstoken"],ret["x_norm_patchtokens"]
         else:
-            return self.head(ret["x_norm_clstoken"])
+            return  ret["x_norm_clstoken"]
 
 
 def init_weights_vit_timm(module: nn.Module, name: str = ""):

@@ -1,4 +1,5 @@
 import json
+from re import L
 import time
 import sys
 import os
@@ -8,6 +9,8 @@ import torch
 import torchvision
 import warnings
 from functools import partial
+
+from zmq import FD
 from dinov2.fsdp import FSDPCheckpointer
 from fvcore.common.checkpoint import PeriodicCheckpointer
 from dinov2.data import (
@@ -20,6 +23,7 @@ from dinov2.utils.utils import CosineScheduler
 from dinov2.train.ssl_meta_arch import SSLMetaArch
 from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup
 import wandb
+from peft import LoraModel
 
 # Disable torchvision beta transforms warning
 torchvision.disable_beta_transforms_warning()
@@ -283,8 +287,11 @@ def do_train(cfg, model, experience_name, train_dataset, test_dataset=None):
         checkpointer.save(cfg.train.output_dir, experience_name, f"epoch_{epoch}")
 
         model.train()
+    if cfg.student.train_strategy == 'explora':
+        return model.student.backbone.module.merge_and_unload()
+    else:
+        return model.student.backbone.module
 
-    return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
 
 def sanitize_config(cfg):

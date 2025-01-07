@@ -78,7 +78,7 @@ from dinov2.data.datasets.HDF5Dataset import HDF5Dataset
 from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
 from dinov2.data.augmentations import DataAugmentationDINO, DataAugmentationSupervised, DataAugmentationResize
 import numpy as np
-
+from torch.utils.data import random_split
 
 class WILDSSubsetNoLabels(WILDSSubset):
     def __getitem__(self, idx):
@@ -115,16 +115,13 @@ def make_dataset(
     transform_resize = DataAugmentationResize(
         cfg.crops.global_crops_size,
     )
-    transform_supervised = DataAugmentationSupervised(
-        cfg.crops.global_crops_size,
-        cfg.crops.global_crops_scale,
-    )
+
     if "camelyon" in cfg.train.data_path:
         x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
         if supervised:
 
             y_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_y.h5")
-            train_dataset = HDF5Dataset(x_train_path, y_train_path, transform_supervised)
+            train_dataset = HDF5Dataset(x_train_path, y_train_path, transform_resize)
 
             x_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_x.h5")
             y_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_y.h5")
@@ -139,7 +136,7 @@ def make_dataset(
             transform=dino_transform,
         )
         if supervised:
-            return ssl_dataset, train_dataset, test_dataset, validation_dataset
+            return ssl_dataset, train_dataset, validation_dataset, test_dataset
         else:
             return ssl_dataset
     if "wilds" in cfg.train.data_path:
@@ -154,10 +151,11 @@ def make_dataset(
         # Initialize the WILDSSubset with the dataset, all indices, and the transform
         ssl_dataset = WILDSSubsetNoLabels(dataset, split_idx, transform=dino_transform)
         if supervised:
-            train_dataset = dataset.get_subset("train", transform=transform_supervised)
-            test_dataset = dataset.get_subset("test", transform=transform_resize)
+            train_dataset = dataset.get_subset("train", transform=transform_resize)
             validation_dataset = dataset.get_subset("val", transform=transform_resize)
-            return ssl_dataset, train_dataset, test_dataset, validation_dataset
+            test_dataset = dataset.get_subset("test", transform=transform_resize)
+
+            return ssl_dataset, train_dataset, validation_dataset, test_dataset
         else:
             return ssl_dataset
     images_files = [
