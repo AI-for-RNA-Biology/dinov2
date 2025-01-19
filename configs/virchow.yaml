@@ -27,10 +27,11 @@ crops:
 
 optim:
   base_lr: 0.0005
-  epochs: 5
+  epochs: 1
 train:
+  data_path: wilds
   batch_size: 16
-  centering: centering         # Updated to match "Sinkhorn centering"
+  centering: sinkhorn_knopp         # Updated to match "Sinkhorn centering"
   embed_dim: 1280
   
 student:

@@ -87,7 +87,6 @@ def load_weights(student, teacher, args):
             "hf-hub:MahmoodLab/UNI2-h", pretrained=True, **timm_kwargs
         )
         print(model.pos_embed.shape)
-        result = model.forward(torch.randn(1, 3, 224, 224))
         flip_ftow = True
     elif args.pretrained_weights == "prov-gigapath":
         model = timm.create_model("hf_hub:prov-gigapath/prov-gigapath", pretrained=True)
@@ -96,7 +95,6 @@ def load_weights(student, teacher, args):
         model = timm.create_model(
             "hf-hub:paige-ai/Virchow2", pretrained=True, mlp_layer=SwiGLUPacked, act_layer=torch.nn.SiLU
         )
-        result = model.forward(torch.randn(1, 3, 224, 224))
         flip_ftow = True
 
     elif args.pretrained_weights:

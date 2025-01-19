@@ -1,6 +1,6 @@
 wandb: true
-skip_extended_pre_training: True
-cls_mean: False
+skip_extended_pre_training: False
+cls_mean: True
 dino:
   head_n_prototypes: 4096
   loss_weight: 1.0
