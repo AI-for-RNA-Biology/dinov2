@@ -67,6 +67,28 @@ def load_weights(student, teacher, args):
     if args.pretrained_weights == "uni":
         model = timm.create_model("hf-hub:MahmoodLab/uni", pretrained=True, init_values=1e-5, dynamic_img_size=True)
         flip_ftow = False
+    elif args.pretrained_weights == "uni2":
+        timm_kwargs = {
+            "img_size": 224,
+            "patch_size": 14,
+            "depth": 24,
+            "num_heads": 24,
+            "init_values": 1e-5,
+            "embed_dim": 1536,
+            "mlp_ratio": 2.66667 * 2,
+            "num_classes": 0,
+            "no_embed_class": True,
+            "mlp_layer": timm.layers.SwiGLUPacked,
+            "act_layer": torch.nn.SiLU,
+            "reg_tokens": 8,
+            "dynamic_img_size": True,
+        }
+        model: timm.models.VisionTransformer = timm.create_model(
+            "hf-hub:MahmoodLab/UNI2-h", pretrained=True, **timm_kwargs
+        )
+        print(model.pos_embed.shape)
+        result = model.forward(torch.randn(1, 3, 224, 224))
+        flip_ftow = True
     elif args.pretrained_weights == "prov-gigapath":
         model = timm.create_model("hf_hub:prov-gigapath/prov-gigapath", pretrained=True)
         flip_ftow = True
@@ -74,19 +96,19 @@ def load_weights(student, teacher, args):
         model = timm.create_model(
             "hf-hub:paige-ai/Virchow2", pretrained=True, mlp_layer=SwiGLUPacked, act_layer=torch.nn.SiLU
         )
+        result = model.forward(torch.randn(1, 3, 224, 224))
         flip_ftow = True
 
-      
     elif args.pretrained_weights:
-            print("Loading weights from", os.path.join("/models", args.pretrained_weights))
-            student.load_state_dict(torch.load(os.path.join('/models',args.pretrained_weights)))
-            teacher.load_state_dict(torch.load(os.path.join("/models", args.pretrained_weights)))
-            # Load the modified state_dict into the student and teacher models
+        print("Loading weights from", os.path.join("/models", args.pretrained_weights))
+        student.load_state_dict(torch.load(os.path.join("/models", args.pretrained_weights)))
+        teacher.load_state_dict(torch.load(os.path.join("/models", args.pretrained_weights)))
+        # Load the modified state_dict into the student and teacher models
 
-            student.load_state_dict(new_state_dict)
+        student.load_state_dict(new_state_dict)
 
-            teacher.load_state_dict(new_state_dict)
-            return student, teacher
+        teacher.load_state_dict(new_state_dict)
+        return student, teacher
     else:
         return student, teacher
     print("Loaded weights from", args.pretrained_weights)

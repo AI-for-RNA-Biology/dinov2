@@ -307,10 +307,11 @@ import timm
 from timm.layers import SwiGLUPacked
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 3:
+
+    if len(sys.argv) >= 2:
         experience_name = sys.argv[2]
         config_file = sys.argv[1]
-    if len(sys.argv) >= 2:
+    elif len(sys.argv) >= 1:
         experience_name = sys.argv[1]
         config_file = sys.argv[1]
     else:
@@ -320,8 +321,8 @@ if __name__ == "__main__":
     print(f"Using experience name: {experience_name}")
 
     cfg = get_cfg_from_file(config_file)
-    train_dataset,_,_,_ = make_dataset(
-        cfg=cfg,
+    train_dataset = make_dataset(
+        cfg=cfg,supervised=False
     )
     default_setup()
 

@@ -51,8 +51,6 @@ student:
   pretrained_weights: virchow
   ffn_layer: swiglu
   block_chunks: 4
-  depth: 32
-  num_heads: 16
   
 teacher:
   momentum_teacher: 0.996

@@ -2,21 +2,21 @@ wandb: true
 skip_extended_pre_training: True
 cls_mean: False
 dino:
+  head_n_prototypes: 4096
   loss_weight: 1.0
-  head_n_prototypes: 16384
   head_bottleneck_dim: 256
   head_nlayers: 3
   head_hidden_dim: 2048
-  koleo_loss_weight: 0
-  kde_loss_weight: 0.05
-  kde_kappa: 5
+  koleo_loss_weight: 0.1
+  kde_loss_weight: 0.0
+  kde_kappa: 0
 
 ibot:
+  head_n_prototypes: 4096
   loss_weight: 1.0
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]
   separate_head: False
-  head_n_prototypes: 16384
   head_bottleneck_dim: 256
   head_nlayers: 3
   head_hidden_dim: 2048
@@ -45,9 +45,8 @@ optim:
   adamw_beta2: 0.999
 
 train:
-  batch_size: 20
-  split: 0.95
-  data_path: ./wilds
+  batch_size: 25
+  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
   output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/models
   embed_dim: 1024
   seed: 0

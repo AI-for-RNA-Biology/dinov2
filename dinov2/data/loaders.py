@@ -164,24 +164,11 @@ def make_dataset(
         if f.lower().endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif"))
     ]
     random.shuffle(images_files)
-    if cfg.train.data_path:
-        test_patient_letter = random.sample("BCDEFGH")
-
-        train_images = [image for image in images_files if image[0] not in test_patient_letter]
-        test_images = [image for image in images_files if image[0] in test_patient_letter]
-    else:
-        train_images = images_files
+    train_images = images_files
     train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=dino_transform)
-    if cfg.train.test:
-        test_dataset = HistopathologicalDataset(cfg.train.data_path, test_images, transform=transform_resize)
 
     logger.info(f"# of training samples: {len(train_dataset):,d}")
-    if cfg.train.test:
-        logger.info(f"# of testing samples: {len(test_dataset):,d}")
-
-        return train_dataset, test_dataset
-    else:
-        return train_dataset
+    return train_dataset
 
 
 def _make_sampler(
