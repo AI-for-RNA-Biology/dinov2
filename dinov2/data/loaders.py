@@ -79,7 +79,8 @@ from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDatas
 from dinov2.data.augmentations import DataAugmentationDINO, DataAugmentationSupervised, DataAugmentationResize
 import numpy as np
 from torch.utils.data import random_split
-
+import glob
+import h5py
 class WILDSSubsetNoLabels(WILDSSubset):
     def __getitem__(self, idx):
         x, _, metadata = self.dataset[self.indices[idx]]
@@ -87,11 +88,36 @@ class WILDSSubsetNoLabels(WILDSSubset):
             x = self.transform(x)
 
         return x
+from sklearn.model_selection import train_test_split
+from PIL import Image
+import gzip
+import pickle
+import pandas as pd
+def load_patches_infos(self):
+    """Load the patches information from the patches_info_filename attribute.
 
-
+    Returns:
+        pd.DataFrame: Dataframe with the patches information.
+    """
+    patches_info_filename = "/idiap/temp/avernhes/digitalhistopathology/results/TNBC/patches_info.pkl.gz"
+    if patches_info_filename.endswith(".pkl.gz"):
+        with gzip.open(patches_info_filename) as file:
+            patches_info = pickle.load(file)
+        patches_info = (
+            pd.DataFrame.from_records(patches_info)
+            .sort_values(by="name")
+            .reset_index(drop=True)
+            .rename(columns={"name": "index"})
+            .set_index("index")
+        )
+    elif patches_info_filename.endswith(".csv"):
+        patches_info = pd.read_csv(self.patches_info_filename).set_index("index")
+    else:
+        raise Exception("The file format for self.patches_info_filename is not supported. It needs a .pkl.gz or .csv!")
+    return patches_info
 def make_dataset(
     cfg,
-    supervised: bool = True,
+    supervised: bool = False,
 ):
     """
     Creates a dataset with the specified parameters.
@@ -116,7 +142,7 @@ def make_dataset(
         cfg.crops.global_crops_size,
     )
 
-    if "camelyon" in cfg.train.data_path:
+    if cfg.train.data_type == "camelyon":
         x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
         if supervised:
 
@@ -139,6 +165,9 @@ def make_dataset(
             return ssl_dataset, train_dataset, validation_dataset, test_dataset
         else:
             return ssl_dataset
+    if cfg.train.data_type == "tnbc":
+        h5 = glob.glob(cfg.train.data_path + "/*hdf5")
+        return SSLHDF5Dataset(h5, transform=dino_transform)
     if "wilds" in cfg.train.data_path:
 
         dataset = get_dataset(dataset="camelyon17", download=True)

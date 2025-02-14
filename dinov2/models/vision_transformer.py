@@ -65,8 +65,7 @@ class DinoVisionTransformer(nn.Module):
         block_chunks=1,
         num_register_tokens=0,
         interpolate_antialias=False,
-        interpolate_offset=0.1,
-        embed_class=True,
+        interpolate_offset=0.1
     ):
         """
         Args:
@@ -105,15 +104,11 @@ class DinoVisionTransformer(nn.Module):
         self.num_prefix_tokens = 1 + num_register_tokens
         self.interpolate_antialias = interpolate_antialias
         self.interpolate_offset = interpolate_offset
-        self.embed_class = embed_class
         self.patch_embed = embed_layer(img_size=img_size, patch_size=patch_size, in_chans=in_chans, embed_dim=embed_dim)
         num_patches = self.patch_embed.num_patches
 
         self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
-        if not embed_class:
-            self.pos_embed = nn.Parameter(torch.zeros(1, num_patches, embed_dim))
-        else:
-            self.pos_embed = nn.Parameter(torch.zeros(1, self.num_prefix_tokens + num_patches, embed_dim))
+        self.pos_embed = nn.Parameter(torch.zeros(1, self.num_prefix_tokens + num_patches, embed_dim))
         assert num_register_tokens >= 0
         self.register_tokens = (
             nn.Parameter(torch.zeros(1, num_register_tokens, embed_dim)) if num_register_tokens else None
@@ -186,15 +181,11 @@ class DinoVisionTransformer(nn.Module):
         previous_dtype = x.dtype
 
         pos_embed = self.pos_embed.float()
-        if self.embed_class:
-            npatch = x.shape[1] - 1
-            N = self.pos_embed.shape[1] - self.num_prefix_tokens
-            class_pos_embed = pos_embed[:, : self.num_prefix_tokens]
-            patch_pos_embed = pos_embed[:, self.num_prefix_tokens :]
-        else:
-            npatch = x.shape[1]
-            N = self.pos_embed.shape[1]
-            patch_pos_embed = pos_embed
+        npatch = x.shape[1] - 1
+        N = self.pos_embed.shape[1] - self.num_prefix_tokens
+        class_pos_embed = pos_embed[:, : self.num_prefix_tokens]
+        patch_pos_embed = pos_embed[:, self.num_prefix_tokens :]
+
         if npatch == N and w == h:
             return self.pos_embed
         dim = x.shape[-1]
@@ -220,17 +211,14 @@ class DinoVisionTransformer(nn.Module):
         )
         assert (w0, h0) == patch_pos_embed.shape[-2:]
         patch_pos_embed = patch_pos_embed.permute(0, 2, 3, 1).view(1, -1, dim)
-        return (
-            torch.cat((class_pos_embed, patch_pos_embed), dim=1).to(previous_dtype)
-            if self.embed_class
-            else patch_pos_embed
-        )
+        return torch.cat((class_pos_embed, patch_pos_embed), dim=1).to(previous_dtype)
+
+        
 
     def prepare_tokens_with_masks(self, x, masks=None):
         B, nc, w, h = x.shape
         x = self.patch_embed(x)
-        if not self.embed_class:
-            x = x + self.interpolate_pos_encoding(x, w, h)
+
         if masks is not None:
             x = torch.where(masks.unsqueeze(-1), self.mask_token.to(x.dtype).unsqueeze(0), x)
         if self.register_tokens is None:
@@ -244,8 +232,8 @@ class DinoVisionTransformer(nn.Module):
                 ),
                 dim=1,
             )
-        if self.embed_class:
-            x = x + self.interpolate_pos_encoding(x, w, h)
+        
+        x = x + self.interpolate_pos_encoding(x, w, h)
 
         return x
 
@@ -426,7 +414,6 @@ def vit_giant2(patch_size=16, num_register_tokens=8, **kwargs):
         mlp_ratio=4,
         block_fn=partial(Block, attn_class=MemEffAttention),
         num_register_tokens=num_register_tokens,
-        embed_class=False,
         **kwargs,
     )
     return model
