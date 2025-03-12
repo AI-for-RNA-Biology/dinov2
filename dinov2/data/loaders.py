@@ -142,6 +142,7 @@ def make_dataset(
         cfg.crops.global_crops_size,
     )
 
+        
     if cfg.train.data_type == "camelyon":
         x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
         if supervised:
@@ -165,28 +166,9 @@ def make_dataset(
             return ssl_dataset, train_dataset, validation_dataset, test_dataset
         else:
             return ssl_dataset
-    if cfg.train.data_type == "tnbc":
+    if cfg.train.data_type == "hdf5":
         h5 = glob.glob(cfg.train.data_path + "/*hdf5")
         return SSLHDF5Dataset(h5, transform=dino_transform)
-    if "wilds" in cfg.train.data_path:
-
-        dataset = get_dataset(dataset="camelyon17", download=True)
-        split_idx = list(range(len(dataset)))
-        frac = 0.1
-        if frac < 1.0:
-            # Randomly sample a fraction of the split
-            num_to_retain = int(np.round(float(len(split_idx)) * frac))
-            split_idx = np.sort(np.random.permutation(split_idx)[:num_to_retain])
-        # Initialize the WILDSSubset with the dataset, all indices, and the transform
-        ssl_dataset = WILDSSubsetNoLabels(dataset, split_idx, transform=dino_transform)
-        if supervised:
-            train_dataset = dataset.get_subset("train", transform=transform_resize)
-            validation_dataset = dataset.get_subset("val", transform=transform_resize)
-            test_dataset = dataset.get_subset("test", transform=transform_resize)
-
-            return ssl_dataset, train_dataset, validation_dataset, test_dataset
-        else:
-            return ssl_dataset
     images_files = [
         f
         for f in os.listdir(cfg.train.data_path)

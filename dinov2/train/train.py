@@ -11,6 +11,7 @@ import warnings
 from functools import partial
 
 from zmq import FD
+from dinov2 import data
 from dinov2.fsdp import FSDPCheckpointer
 from fvcore.common.checkpoint import PeriodicCheckpointer
 from dinov2.data import (
@@ -24,6 +25,7 @@ from dinov2.train.ssl_meta_arch import SSLMetaArch
 from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup
 import wandb
 from peft import LoraModel
+from plism import plism_metrics
 
 # Disable torchvision beta transforms warning
 torchvision.disable_beta_transforms_warning()
@@ -117,7 +119,7 @@ def do_test(cfg, model, iteration):
         torch.save({"teacher": new_state_dict}, teacher_ckp_path)
 
 
-def do_train(cfg, model, experience_name, train_dataset, test_dataset=None):
+def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
     model.train()
     fp16_scaler = model.fp16_scaler
     train_data_loader = make_data_loader(
@@ -284,7 +286,8 @@ def do_train(cfg, model, experience_name, train_dataset, test_dataset=None):
                 logger.info("Early stopping activated because test loss did not improve.")
                 break
             last_average_test_loss = avg_test_loss
-        checkpointer.save(cfg.train.output_dir, experience_name, f"epoch_{epoch}")
+        
+        checkpointer.save(save_dir, f"epoch_{epoch}")
 
         model.train()
     if cfg.student.train_strategy == 'explora':
@@ -303,8 +306,6 @@ def sanitize_config(cfg):
         except (TypeError, OverflowError):
             sanitized_cfg[k] = str(v)  # Convert non-serializable values to strings
     return sanitized_cfg
-import timm
-from timm.layers import SwiGLUPacked
 
 if __name__ == "__main__":
 
@@ -338,6 +339,7 @@ if __name__ == "__main__":
     model = SSLMetaArch(cfg).to(torch.device("cuda"))
     model.prepare_for_distributed_training()
     # setup data loaders
-
-
-    do_train(cfg, model, experience_name, train_dataset)
+    save_dir = os.path.join(cfg.train.output_dir, experience_name)
+    model =  model.student.backbone.module
+    if "plism" in config_file:
+        plism_metrics(model,os.path.join(cfg.train.output_dir, experience_name))

@@ -90,9 +90,8 @@ from typing import Any
 from peft import LoraModel
 class FSDPCheckpointer(Checkpointer):
 
-    def save(self,output_dir, experience_name, name: str) -> None:
+    def save(self,save_dir, name: str) -> None:
         basename = f"{name}.pth"
-        save_dir = os.path.join(output_dir, experience_name)
         os.makedirs(save_dir, exist_ok=True)
         save_file = os.path.join(save_dir, basename)
 
