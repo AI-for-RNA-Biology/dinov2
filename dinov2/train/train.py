@@ -5,6 +5,7 @@ import sys
 import os
 import logging
 import math
+from onnx import save
 import torch
 import torchvision
 import warnings
@@ -22,10 +23,11 @@ import dinov2.distributed as distributed
 from dinov2.logging import MetricLogger
 from dinov2.utils.utils import CosineScheduler
 from dinov2.train.ssl_meta_arch import SSLMetaArch
-from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup
+from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup, generate_linked_configs
 import wandb
 from peft import LoraModel
 from plism import plism_metrics
+import glob
 
 # Disable torchvision beta transforms warning
 torchvision.disable_beta_transforms_warning()
@@ -295,7 +297,7 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
     else:
         return model.student.backbone.module
 
-
+import omegaconf
 
 def sanitize_config(cfg):
     sanitized_cfg = {}
@@ -308,38 +310,66 @@ def sanitize_config(cfg):
     return sanitized_cfg
 
 if __name__ == "__main__":
-
-    if len(sys.argv) >= 2:
-        experience_name = sys.argv[2]
-        config_file = sys.argv[1]
-    elif len(sys.argv) >= 1:
-        experience_name = sys.argv[1]
+    # Parse command-line arguments
+    if len(sys.argv) >= 1:
         config_file = sys.argv[1]
     else:
-        experience_name = "ssl_default"
         config_file = "ssl_default_config"
     print(f"Using config file: {config_file}")
-    print(f"Using experience name: {experience_name}")
 
-    cfg = get_cfg_from_file(config_file)
-    train_dataset = make_dataset(
-        cfg=cfg,supervised=False
-    )
-    default_setup()
 
-    # Sanitize the configuration object
-    sanitized_cfg = sanitize_config(cfg)
+    # Load base config
+    base_cfg = get_cfg_from_file(config_file)
 
-    # Check if wandb logging is enabled in the config and not launched by pydebug
-    if cfg.wandb and not is_debugging():
-        # Initialize wandb with the sanitized configuration and set the run name
-        wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=experience_name)
-    apply_scaling_rules_to_cfg(cfg)
+    # Generate all possible configurations for grid search
+    def contains_list(d):
+        if isinstance(d, dict) or isinstance(d, omegaconf.dictconfig.DictConfig):
+            return any(contains_list(v) for v in d.values())
+        elif isinstance(d, omegaconf.listconfig.ListConfig):
+            return True
+        return False
 
-    model = SSLMetaArch(cfg).to(torch.device("cuda"))
-    model.prepare_for_distributed_training()
-    # setup data loaders
-    save_dir = os.path.join(cfg.train.output_dir, experience_name)
-    model =  model.student.backbone.module
-    if "plism" in config_file:
-        plism_metrics(model,os.path.join(cfg.train.output_dir, experience_name))
+    configs = generate_linked_configs(base_cfg) if contains_list(base_cfg) else [base_cfg]
+
+    for idx, cfg in enumerate(configs):
+        save_dir = cfg.train.output_dir[idx]
+        print(f"Running experiment {idx + 1}/{len(configs)} named {save_dir}.")
+        if cfg.skip_extended_pre_training:
+            # List all files ending with .pth
+            pth_files = glob.glob(os.path.join(save_dir, "*.pth"))
+
+            # Sort files by modification date and take the last one
+            latest_pth_file = max(pth_files, key=os.path.getmtime)
+
+            print(f"Loading model from {latest_pth_file}")
+            model = torch.load(latest_pth_file)
+
+        else:
+
+            # Setup dataset
+            train_dataset = make_dataset(cfg=cfg, supervised=False)
+            default_setup()
+
+            # Sanitize configuration
+            sanitized_cfg = sanitize_config(cfg)
+
+            # Initialize wandb if enabled
+            if cfg.get("wandb", False) and not is_debugging():
+                wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=save_dir.split("/")[-3:])
+
+            apply_scaling_rules_to_cfg(cfg)
+
+            # Initialize model
+            model = SSLMetaArch(cfg).to(torch.device("cuda"))
+            model.prepare_for_distributed_training()
+
+            # Setup save directory
+
+            # Train model
+            model = do_train(cfg, model, save_dir, train_dataset)
+
+        # Run evaluation if needed
+        if "plism" in config_file:
+            plism_metrics(model, save_dir)
+
+    print("All grid search experiments completed.")
