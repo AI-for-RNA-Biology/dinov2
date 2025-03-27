@@ -7,6 +7,7 @@ from ast import arg
 import math
 import logging
 import os
+from xxlimited import new
 
 from omegaconf import OmegaConf
 
@@ -27,9 +28,6 @@ def apply_scaling_rules_to_cfg(cfg):  # to fix
     else:
         raise NotImplementedError
     return cfg
-
-
-
 
 
 def get_cfg_from_file(config_file):
@@ -68,8 +66,7 @@ def generate_linked_configs(cfg):
     koleo_weights = ensure_list(cfg.dino.koleo_loss_weight)
     kde_losses = ensure_list(cfg.dino.kde_loss_weight)
     kde_kappas = ensure_list(cfg.dino.kde_kappa)
-
-    
+    output_dirs = ensure_list(cfg.train.output_dir)
 
     # Generate configurations
     configs = []
@@ -85,7 +82,9 @@ def generate_linked_configs(cfg):
                 new_cfg.dino.koleo_loss_weight = koleo_weights[m]
                 new_cfg.dino.kde_loss_weight = kde_losses[m]
                 new_cfg.dino.kde_kappa = kde_kappas[m]
-
+                new_cfg.train.output_dir = output_dirs[
+                    i * len(koleo_weights) * len(dino_prototypes) + m * len(dino_prototypes) + k
+                ]
 
                 configs.append(new_cfg)
 

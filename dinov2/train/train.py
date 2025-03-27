@@ -1,18 +1,12 @@
 import json
 from re import L
-import time
 import sys
 import os
 import logging
 import math
-from onnx import save
 import torch
 import torchvision
 import warnings
-from functools import partial
-
-from zmq import FD
-from dinov2 import data
 from dinov2.fsdp import FSDPCheckpointer
 from fvcore.common.checkpoint import PeriodicCheckpointer
 from dinov2.data import (
@@ -25,9 +19,8 @@ from dinov2.utils.utils import CosineScheduler
 from dinov2.train.ssl_meta_arch import SSLMetaArch
 from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, default_setup, generate_linked_configs
 import wandb
-from peft import LoraModel
 from plism import plism_metrics
-import glob
+
 import omegaconf
 
 # Disable torchvision beta transforms warning
@@ -155,15 +148,9 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
 
     max_epoch = cfg.optim.epochs
 
-    periodic_checkpointer = PeriodicCheckpointer(
-        checkpointer,
-        period=epoch_length,
-        max_iter=max_epoch * epoch_length,
-        max_to_keep=3,
-    )
-
     iteration = 0
     last_average_test_loss = math.inf
+    print(cfg.train.output_dir)
     metrics_file = os.path.join(cfg.train.output_dir, "training_metrics.json")
     metric_logger = MetricLogger(delimiter="  ", output_file=metrics_file)
     header = "Training"
@@ -291,16 +278,15 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
                 logger.info("Early stopping activated because test loss did not improve.")
                 break
             last_average_test_loss = avg_test_loss
-        
+
         checkpointer.save(save_dir, f"epoch_{epoch}")
 
         model.train()
-        
+
     if cfg.student.train_strategy == 'explora':
         return model.student.backbone.module.merge_and_unload()
     else:
         return model.student.backbone.module
-
 
 
 def sanitize_config(cfg):
@@ -321,7 +307,6 @@ if __name__ == "__main__":
         config_file = "ssl_default_config"
     print(f"Using config file: {config_file}")
 
-
     # Load base config
     base_cfg = get_cfg_from_file(config_file)
 
@@ -332,12 +317,12 @@ if __name__ == "__main__":
         elif isinstance(d, omegaconf.listconfig.ListConfig):
             return True
         return False
-    
-    # obtain the list of configs corresponding to the inputed yaml 
+
+    # obtain the list of configs corresponding to the inputed yaml
     configs = generate_linked_configs(base_cfg) if contains_list(base_cfg) else [base_cfg]
 
     for idx, cfg in enumerate(configs):
-        save_dir = cfg.train.output_dir[idx]
+        save_dir = cfg.train.output_dir
         print(f"Running experiment {idx + 1}/{len(configs)} named {save_dir}.")
         # Setup dataset
         train_dataset = make_dataset(cfg=cfg, supervised=False)
@@ -348,7 +333,7 @@ if __name__ == "__main__":
 
         # Initialize wandb if enabled
         if cfg.get("wandb", False) and not is_debugging():
-            wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=save_dir.split("/")[-3:])
+            wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=save_dir)
 
         apply_scaling_rules_to_cfg(cfg)
 
@@ -363,6 +348,7 @@ if __name__ == "__main__":
 
         # Run evaluation if needed
         if "plism" in config_file:
+
             plism_metrics(model, save_dir)
 
     print("All grid search experiments completed.")

@@ -1,10 +1,6 @@
-🆕 [2023-10-26] *Added DINOv2 backbones with registers, following [Vision Transformers Need Registers](https://arxiv.org/abs/2309.16588).*
-
 # DINOv2 extended pre-training
 
-[[`Paper #1`](https://arxiv.org/abs/2304.07193)] [`Paper #2`](https://arxiv.org/abs/2309.16588)] [[`Blog`](https://ai.facebook.com/blog/dino-v2-computer-vision-self-supervised-learning/)] [[`Demo`](https://dinov2.metademolab.com)] [[`BibTeX`](#citing-dinov2)]
-
-This is a fork from DinoV2 original repo. This code is intended to facilitate extended pre-training.
+This is a fork from DinoV2 original repo. This code is intended to facilitate extended pre-training of pathology foundation models using ExPLoRA or fully retraining the model.
 
 ## Requirement
 
@@ -20,23 +16,11 @@ You may have a problem with cuml-cu12. This depend on your cuda version. For exa
 
 The code require a GPU to run because of the distributed training functions from dinov2. Ultimatly this should be fixable.
 
-This code log the results using wandb you will need an account in order for the logging to work properly.
-
-## Configuration of your extended pre-training
-
-You can run the training using:
-
-```bash
-PYTHONPATH=$(pwd) python dinov2/train/train.py config_file_name experience_name
-#For example
-PYTHONPATH=$(pwd) python dinov2/train/train.py uni uni_explora
-```
-
-The diffrent configuration are stored in `configs` folder. Args from `ssl_default_config.yaml` will be used if no config file is given and if an argument is not specified in the selected configuration file.
-
 ## Pretrained models
 
-Currently only 2 models are trainable from the get go. In order to train other models you will need to create the corresponding ViT architecture using the yaml and modify the function `def load_weights(student, teacher, args). `
+Currently only 3 models are trainable from the get go: UNI, UNI2 and Virchow2
+
+In order to train other models you will need to create the corresponding ViT architecture using the yaml and modify the function `def load_weights(student, teacher, args). `
 
 <table>
   <thead>
@@ -110,17 +94,38 @@ Currently only 2 models are trainable from the get go. In order to train other m
   </tbody>
 </table>
 
-## yaml parameters
+## Configuration of your extended pre-training
 
-The class used is HistopathologicalDataset you need to create a folder with your images and a folder where you are going to save your models specify them in the yaml as
+You can run the training using:
+
+```bash
+PYTHONPATH=$(pwd) python dinov2/train/train.py config_file_name
+PYTHONPATH=$(pwd) python dinov2/train/train.py plism
+```
+
+The diffrent configurations that i've used are stored in `configs` folder. Args from `ssl_default_config.yaml` will be used if no config file is given and if an argument is not specified in the selected configuration file.
+
+## Yaml parameters
+
+Refere to [DinoV2](https://github.com/facebookresearch/dinov2) documentation for paramters that are already present for ssl.
+
+The `wandb` parameter controle if wandb is used for logging or not.  You will need an account in order for the logging to work properly. Else the code will constantly print indications.
+
+There are 2 possible `data_type` in order to contain the patches :
+
+1. Use  `images` if you store every patch directly in your data
+2. Use hdf5 if you store those images in an hdf5
+
+Those images will be transformed into 224 * 224 images and inputed to the model in both case.
+
+You will then have to complete `data_path` and `output_dir`.
 
 ```yaml
 train:
+  data_type:
   data_path:
   output_dir: 
 ```
-
-The `wandb` parameter controle if wandb is used for logging or not.
 
 For now there exist only 2 training strategies explora or default full training there is also a parameter to controle wich pretrained model you are using.
 
@@ -138,34 +143,16 @@ dino:
   kde_kappa: 
 ```
 
-The rest of the parameters are standard dino paraameters.
+The code use epoch instead of steps that are usind with the original DinoV2 repo
 
-## Guide for choosing the parameters
+## Yaml parameters if you want to launch multiple trainings
 
-Taking the same parameters from pre-training is a good idea in generql. That beeing said, I've found that some parameters are capable of performance improovement with more hyperparameter tuning:
+The idea here is to grid search on multiple parameters. The grid search will for loop on 3 sets of parameters that will be contained in yaml lists :
 
-1. Learning rate: is controled by a cosine scheduler there is no warmup time because it's not usefull for an extended pre-training. You will have to find it yourself it can be vastly different than the one used for pre-training.
-2. Batch_size can be extremely lower than during pre-training given the lower diversity of the data. I have found success with a 16 batch_size.
-3. Momentum and weight decay are crutial in general using a con (it's not a continuation)
+1. The number of prototype in dino and ibot
+2. The parameters in koleo and kde loss
+3. Traning strategy and batch size
 
-## Citing DINOv2
+Consequently you will have to use a list as output_dir parameter.
 
-If you find this repository useful, please consider giving a star ⭐️ and citation :t-rex::
-
-```
-@misc{oquab2023dinov2,
-  title={DINOv2: Learning Robust Visual Features without Supervision},
-  author={Oquab, Maxime and Darcet, Timothée and Moutakanni, Theo and Vo, Huy V. and Szafraniec, Marc and Khalidov, Vasil and Fernandez, Pierre and Haziza, Daniel and Massa, Francisco and El-Nouby, Alaaeldin and Howes, Russell and Huang, Po-Yao and Xu, Hu and Sharma, Vasu and Li, Shang-Wen and Galuba, Wojciech and Rabbat, Mike and Assran, Mido and Ballas, Nicolas and Synnaeve, Gabriel and Misra, Ishan and Jegou, Herve and Mairal, Julien and Labatut, Patrick and Joulin, Armand and Bojanowski, Piotr},
-  journal={arXiv:2304.07193},
-  year={2023}
-}
-```
-
-```
-@misc{darcet2023vitneedreg,
-  title={Vision Transformers Need Registers},
-  author={Darcet, Timothée and Oquab, Maxime and Mairal, Julien and Bojanowski, Piotr},
-  journal={arXiv:2309.16588},
-  year={2023}
-}
-```
+An example of this type of training is the file [plism](configs/plism.yaml).

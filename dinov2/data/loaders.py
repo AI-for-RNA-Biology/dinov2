@@ -19,9 +19,7 @@ from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDatas
 from dinov2.data.datasets.HDF5Dataset import HDF5Dataset, SSLHDF5Dataset
 from .datasets import ImageNet, ImageNet22k
 from .samplers import EpochSampler, InfiniteSampler, ShardedInfiniteSampler
-from wilds import get_dataset
-from wilds.common.data_loaders import get_train_loader
-from wilds.datasets.wilds_dataset import WILDSSubset
+
 
 logger = logging.getLogger("dinov2")
 
@@ -77,19 +75,7 @@ import random
 from dinov2.data.datasets.HDF5Dataset import HDF5Dataset
 from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
 from dinov2.data.augmentations import DataAugmentationDINO, DataAugmentationSupervised, DataAugmentationResize
-import numpy as np
-from torch.utils.data import random_split
 import glob
-import h5py
-class WILDSSubsetNoLabels(WILDSSubset):
-    def __getitem__(self, idx):
-        x, _, metadata = self.dataset[self.indices[idx]]
-        if self.transform is not None:
-            x = self.transform(x)
-
-        return x
-from sklearn.model_selection import train_test_split
-from PIL import Image
 import gzip
 import pickle
 import pandas as pd
@@ -115,6 +101,7 @@ def load_patches_infos(self):
     else:
         raise Exception("The file format for self.patches_info_filename is not supported. It needs a .pkl.gz or .csv!")
     return patches_info
+
 def make_dataset(
     cfg,
     supervised: bool = False,
@@ -142,7 +129,6 @@ def make_dataset(
         cfg.crops.global_crops_size,
     )
 
-        
     if cfg.train.data_type == "camelyon":
         x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
         if supervised:
@@ -169,16 +155,18 @@ def make_dataset(
     if cfg.train.data_type == "hdf5":
         h5 = glob.glob(cfg.train.data_path + "/*hdf5")
         return SSLHDF5Dataset(h5, transform=dino_transform)
-    images_files = [
-        f
-        for f in os.listdir(cfg.train.data_path)
-        if f.lower().endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif"))
-    ]
-    random.shuffle(images_files)
-    train_images = images_files
-    train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=dino_transform)
+    else:
+        images_files = [
+            f
+            for f in os.listdir(cfg.train.data_path)
+            if f.lower().endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif"))
+        ]
+        random.shuffle(images_files)
+        train_images = images_files
+        train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=dino_transform)
 
-    logger.info(f"# of training samples: {len(train_dataset):,d}")
+        logger.info(f"# of training samples: {len(train_dataset):,d}")
+
     return train_dataset
 
 

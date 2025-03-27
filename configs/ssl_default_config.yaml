@@ -1,6 +1,4 @@
 wandb: true
-skip_extended_pre_training: False
-cls_mean: True
 dino:
   head_n_prototypes: 4096
   loss_weight: 1.0
@@ -46,6 +44,7 @@ optim:
 
 train:
   batch_size: 25
+  data_type: images
   data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
   output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/models
   embed_dim: 1024
@@ -54,7 +53,7 @@ train:
   cache_dataset: True
   centering: centering
   test: False
-  data_type: images
+
 
 student:
   train_strategy: full
