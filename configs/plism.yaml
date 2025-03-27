@@ -47,7 +47,7 @@ optim:
 train:
   batch_size: [25,45]
   data_type: hdf5
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/plism
+  data_path: ../results/plism
   output_dir: [models/plism/uni/uni_full/koleo_4096_prototypes,
    models/plism/uni/uni_full/koleo_16384_prototypes, 
    models/plism/uni/uni_full/koleo_65536_prototypes,

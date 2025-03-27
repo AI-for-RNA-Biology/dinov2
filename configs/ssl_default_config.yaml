@@ -45,8 +45,8 @@ optim:
 train:
   batch_size: 25
   data_type: images
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/models
+  data_path: results/compute_patches/filtered
+  output_dir: models/default
   embed_dim: 1024
   seed: 0
   num_workers: 4

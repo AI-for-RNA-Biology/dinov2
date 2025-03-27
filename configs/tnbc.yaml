@@ -48,7 +48,7 @@ optim:
 train:
   batch_size: 25
   data_path: /idiap/temp/avernhes/digitalhistopathology/results/TNBC_cancer
-  output_dir: /idiap/temp/avernhes/digitalhistopathology/dinov2/models
+  output_dir: models
   embed_dim: 1024
   seed: 0
   num_workers: 4

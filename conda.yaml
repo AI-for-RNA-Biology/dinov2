@@ -7,25 +7,24 @@ channels:
   - conda-forge
 dependencies:
   - python=3.10
-  - pytorch::pytorch=2.0.1  # Explicit version recommended
+  - pytorch::pytorch
   - pytorch::torchvision
   - pytorch::torchaudio
-  - pytorch-cuda=12.1
+  - pytorch::pytorch-cuda=12.1
   - omegaconf
   - torchmetrics
   - fvcore
   - iopath
   - xformers::xformers
-  - openmp  # Replaces intel-openmp
   - conda-forge::h5py  # Now via conda
   - conda-forge::scikit-learn  # sklearn
   - conda-forge::seaborn
   - pip
   - pip:
-    - wandb
-    - timm
-    - peft
-    - opencv-python
-    - git+https://github.com/facebookincubator/submitit
-    - --extra-index-url https://pypi.nvidia.com
-    - cuml-cu12
+      - wandb
+      - timm
+      - peft
+      - git+https://github.com/facebookincubator/submitit
+      - --extra-index-url https://pypi.nvidia.com
+      - cuml-cu12
+      - opencv-python
