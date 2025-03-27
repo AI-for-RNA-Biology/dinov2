@@ -55,7 +55,7 @@ def ensure_list(value):
     return value if isinstance(value, omegaconf.listconfig.ListConfig) else [value]
 
 def generate_linked_configs(cfg):
-    """Generate configurations with linked grid search parameters while handling single values."""
+    """Generate configurations with linked grid search parameters while handling single values. The koleo and kde loss are linked , batch size and train strategy are linked, and the head_n_prototypes from ibot and dino are linked. """
     # Ensure train_strategy & batch_size are lists
     train_batches = ensure_list(cfg.train.batch_size)
     train_strategies = ensure_list(cfg.student.train_strategy)

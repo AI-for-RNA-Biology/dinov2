@@ -28,6 +28,7 @@ import wandb
 from peft import LoraModel
 from plism import plism_metrics
 import glob
+import omegaconf
 
 # Disable torchvision beta transforms warning
 torchvision.disable_beta_transforms_warning()
@@ -166,6 +167,7 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
     metrics_file = os.path.join(cfg.train.output_dir, "training_metrics.json")
     metric_logger = MetricLogger(delimiter="  ", output_file=metrics_file)
     header = "Training"
+    # 1 GPU is more than enought for extended pretraining
     remove_fsdp_layers(model.student.backbone.module)
     remove_fsdp_layers(model.teacher.backbone.module)
     remove_fsdp_layers(model.student.dino_head.module)
@@ -174,6 +176,7 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
     if cfg.wandb and not is_debugging():
         wandb.watch(model, log="all")
 
+    # A modification compared to the original code is that we are using epoch instead of training step.
     for epoch in range(1, max_epoch + 1):
         epoch_losses = []
         for data in metric_logger.log_every(train_data_loader, print_freq=10, header=header):
@@ -292,12 +295,13 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
         checkpointer.save(save_dir, f"epoch_{epoch}")
 
         model.train()
+        
     if cfg.student.train_strategy == 'explora':
         return model.student.backbone.module.merge_and_unload()
     else:
         return model.student.backbone.module
 
-import omegaconf
+
 
 def sanitize_config(cfg):
     sanitized_cfg = {}
@@ -328,45 +332,34 @@ if __name__ == "__main__":
         elif isinstance(d, omegaconf.listconfig.ListConfig):
             return True
         return False
-
+    
+    # obtain the list of configs corresponding to the inputed yaml 
     configs = generate_linked_configs(base_cfg) if contains_list(base_cfg) else [base_cfg]
 
     for idx, cfg in enumerate(configs):
         save_dir = cfg.train.output_dir[idx]
         print(f"Running experiment {idx + 1}/{len(configs)} named {save_dir}.")
-        if cfg.skip_extended_pre_training:
-            # List all files ending with .pth
-            pth_files = glob.glob(os.path.join(save_dir, "*.pth"))
+        # Setup dataset
+        train_dataset = make_dataset(cfg=cfg, supervised=False)
+        default_setup()
 
-            # Sort files by modification date and take the last one
-            latest_pth_file = max(pth_files, key=os.path.getmtime)
+        # Sanitize configuration
+        sanitized_cfg = sanitize_config(cfg)
 
-            print(f"Loading model from {latest_pth_file}")
-            model = torch.load(latest_pth_file)
+        # Initialize wandb if enabled
+        if cfg.get("wandb", False) and not is_debugging():
+            wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=save_dir.split("/")[-3:])
 
-        else:
+        apply_scaling_rules_to_cfg(cfg)
 
-            # Setup dataset
-            train_dataset = make_dataset(cfg=cfg, supervised=False)
-            default_setup()
+        # Initialize model
+        model = SSLMetaArch(cfg).to(torch.device("cuda"))
+        model.prepare_for_distributed_training()
 
-            # Sanitize configuration
-            sanitized_cfg = sanitize_config(cfg)
+        # Setup save directory
 
-            # Initialize wandb if enabled
-            if cfg.get("wandb", False) and not is_debugging():
-                wandb.init(project="dinov2_extended_pre-training", config=sanitized_cfg, name=save_dir.split("/")[-3:])
-
-            apply_scaling_rules_to_cfg(cfg)
-
-            # Initialize model
-            model = SSLMetaArch(cfg).to(torch.device("cuda"))
-            model.prepare_for_distributed_training()
-
-            # Setup save directory
-
-            # Train model
-            model = do_train(cfg, model, save_dir, train_dataset)
+        # Train model
+        model = do_train(cfg, model, save_dir, train_dataset)
 
         # Run evaluation if needed
         if "plism" in config_file:
