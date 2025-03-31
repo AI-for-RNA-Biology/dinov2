@@ -1,8 +1,3 @@
-# Copyright (c) Meta Platforms, Inc. and affiliates.
-#
-# This source code is licensed under the Apache License, Version 2.0
-# found in the LICENSE file in the root directory of this source tree.
-
 from functools import partial
 import logging
 
@@ -16,21 +11,26 @@ from dinov2.models import build_model_from_cfg
 from dinov2.layers import DINOHead
 from dinov2.utils.utils import has_batchnorms
 from dinov2.utils.param_groups import get_params_groups_with_decay, fuse_params_groups
-from dinov2.fsdp import get_fsdp_wrapper, ShardedGradScaler, get_fsdp_modules, reshard_fsdp_model
 
 try:
     from xformers.ops import fmha
 except ImportError:
     raise AssertionError("xFormers is required for training")
+from torch.amp import GradScaler, autocast
 
 logger = logging.getLogger("dinov2")
+import torch
+import torch.nn as nn
+from torch.amp import GradScaler, autocast
+from functools import partial
+import logging
 
-
+logger = logging.getLogger(__name__)
 class SSLMetaArch(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
-        self.fp16_scaler = ShardedGradScaler() if cfg.compute_precision.grad_scaler else None
+        self.fp16_scaler = GradScaler() if cfg.compute_precision.grad_scaler else None
 
         student_model_dict = dict()
         teacher_model_dict = dict()
@@ -105,8 +105,6 @@ class SSLMetaArch(nn.Module):
                 teacher_model_dict["ibot_head"] = ibot_head()
             else:
                 logger.info("OPTIONS -- IBOT -- head shared with DINO")
-
-        self.need_to_synchronize_fsdp_streams = True
 
         self.student = nn.ModuleDict(student_model_dict)
         self.teacher = nn.ModuleDict(teacher_model_dict)
@@ -231,138 +229,130 @@ class SSLMetaArch(nn.Module):
             return teacher_dino_softmaxed_centered_list, masked_teacher_ibot_softmaxed_centered
 
         teacher_dino_softmaxed_centered_list, masked_teacher_ibot_softmaxed_centered = get_teacher_output()
-        reshard_fsdp_model(self.teacher)
 
         loss_dict = {}
 
         loss_accumulator = 0  # for backprop
-        student_global_backbone_output_dict, student_local_backbone_output_dict = self.student.backbone(
-            [global_crops, local_crops], masks=[masks, None], is_training=True
-        )
-
-        inputs_for_student_head_list = []
-
-        # 1a: local crops cls tokens
-        student_local_cls_tokens = student_local_backbone_output_dict["x_norm_clstoken"]
-        inputs_for_student_head_list.append(student_local_cls_tokens.unsqueeze(0))
-
-        # 1b: global crops cls tokens
-        student_global_cls_tokens = student_global_backbone_output_dict["x_norm_clstoken"]
-        inputs_for_student_head_list.append(student_global_cls_tokens.unsqueeze(0))
-
-        # 1c: global crops patch tokens
-        if do_ibot:
-            _dim = student_global_backbone_output_dict["x_norm_clstoken"].shape[-1]
-            ibot_student_patch_tokens = student_global_backbone_output_dict["x_norm_patchtokens"]
-            buffer_tensor_patch_tokens = ibot_student_patch_tokens.new_zeros(upperbound, _dim)
-            buffer_tensor_patch_tokens[:n_masked_patches].copy_(
-                torch.index_select(ibot_student_patch_tokens.flatten(0, 1), dim=0, index=mask_indices_list)
+        with autocast(device_type="cuda"):
+            student_global_backbone_output_dict, student_local_backbone_output_dict = self.student.backbone(
+                [global_crops, local_crops], masks=[masks, None], is_training=True
             )
-            if not self.ibot_separate_head:
-                inputs_for_student_head_list.append(buffer_tensor_patch_tokens.unsqueeze(0))
-            else:
-                student_global_masked_patch_tokens_after_head = self.student.ibot_head(buffer_tensor_patch_tokens)[
-                    :n_masked_patches
-                ]
 
-        # 2: run
-        _attn_bias, cat_inputs = fmha.BlockDiagonalMask.from_tensor_list(inputs_for_student_head_list)
-        outputs_list = _attn_bias.split(self.student.dino_head(cat_inputs))
+            inputs_for_student_head_list = []
 
-        # 3a: local crops cls tokens
-        student_local_cls_tokens_after_head = outputs_list.pop(0).squeeze(0)
+            # 1a: local crops cls tokens
+            student_local_cls_tokens = student_local_backbone_output_dict["x_norm_clstoken"]
+            inputs_for_student_head_list.append(student_local_cls_tokens.unsqueeze(0))
 
-        # 3b: global crops cls tokens
-        student_global_cls_tokens_after_head = outputs_list.pop(0).squeeze(0)
-        # 3c: global crops patch tokens
-        if do_ibot and not self.ibot_separate_head:
-            student_global_masked_patch_tokens_after_head = outputs_list.pop(0).squeeze(0)[:n_masked_patches]
+            # 1b: global crops cls tokens
+            student_global_cls_tokens = student_global_backbone_output_dict["x_norm_clstoken"]
+            inputs_for_student_head_list.append(student_global_cls_tokens.unsqueeze(0))
 
-        if n_local_crops > 0:
-            dino_local_crops_loss = self.dino_loss(
-                student_output_list=student_local_cls_tokens_after_head.chunk(n_local_crops),
-                teacher_out_softmaxed_centered_list=teacher_dino_softmaxed_centered_list,
-            ) / (n_global_crops_loss_terms + n_local_crops_loss_terms)
-
-            # store for display
-            loss_dict["dino_local_crops_loss"] = dino_local_crops_loss
-
-            # accumulate loss
-            loss_accumulator += self.dino_loss_weight * dino_local_crops_loss
-
-        # process global crops
-        loss_scales = 2  # this is here since we process global crops together
-
-        if do_dino:
-            # compute loss
-            dino_global_crops_loss = (
-                self.dino_loss(
-                    student_output_list=[student_global_cls_tokens_after_head],
-                    teacher_out_softmaxed_centered_list=[
-                        teacher_dino_softmaxed_centered_list.flatten(0, 1)
-                    ],  # these were chunked and stacked in reverse so A is matched to B
+            # 1c: global crops patch tokens
+            if do_ibot:
+                _dim = student_global_backbone_output_dict["x_norm_clstoken"].shape[-1]
+                ibot_student_patch_tokens = student_global_backbone_output_dict["x_norm_patchtokens"]
+                buffer_tensor_patch_tokens = ibot_student_patch_tokens.new_zeros(upperbound, _dim)
+                buffer_tensor_patch_tokens[:n_masked_patches].copy_(
+                    torch.index_select(ibot_student_patch_tokens.flatten(0, 1), dim=0, index=mask_indices_list)
                 )
-                * loss_scales
-                / (n_global_crops_loss_terms + n_local_crops_loss_terms)
-            )
+                if not self.ibot_separate_head:
+                    inputs_for_student_head_list.append(buffer_tensor_patch_tokens.unsqueeze(0))
+                else:
+                    student_global_masked_patch_tokens_after_head = self.student.ibot_head(buffer_tensor_patch_tokens)[
+                        :n_masked_patches
+                    ]
 
-            loss_dict["dino_global_crops_loss"] = dino_global_crops_loss
+            # 2: run
+            _attn_bias, cat_inputs = fmha.BlockDiagonalMask.from_tensor_list(inputs_for_student_head_list)
+            outputs_list = _attn_bias.split(self.student.dino_head(cat_inputs))
 
-            # accumulate loss
-            loss_accumulator += self.dino_loss_weight * dino_global_crops_loss
+            # 3a: local crops cls tokens
+            student_local_cls_tokens_after_head = outputs_list.pop(0).squeeze(0)
 
-            student_cls_tokens = student_global_cls_tokens
+            # 3b: global crops cls tokens
+            student_global_cls_tokens_after_head = outputs_list.pop(0).squeeze(0)
+            # 3c: global crops patch tokens
+            if do_ibot and not self.ibot_separate_head:
+                student_global_masked_patch_tokens_after_head = outputs_list.pop(0).squeeze(0)[:n_masked_patches]
 
-            if self.do_koleo:
-                koleo_loss = self.cfg.dino.koleo_loss_weight * sum(
-                    self.koleo_loss(p) for p in student_cls_tokens.chunk(2)
-                )  # we don't apply koleo loss between cls tokens of a same image
-                loss_accumulator += koleo_loss
-                loss_dict["koleo_loss"] = (
-                    koleo_loss / loss_scales
-                )  # this is to display the same losses as before but we can remove eventually
+            if n_local_crops > 0:
+                dino_local_crops_loss = self.dino_loss(
+                    student_output_list=student_local_cls_tokens_after_head.chunk(n_local_crops),
+                    teacher_out_softmaxed_centered_list=teacher_dino_softmaxed_centered_list,
+                ) / (n_global_crops_loss_terms + n_local_crops_loss_terms)
 
-            if self.do_kde:
-                kde_loss = self.cfg.dino.kde_loss_weight * self.kde_loss(student_cls_tokens)
-                loss_accumulator += kde_loss
-                loss_dict["kde_loss"] = kde_loss / loss_scales  # this is to display the same losses as before but we can remove eventually
+                # store for display
+                loss_dict["dino_local_crops_loss"] = dino_local_crops_loss
 
-        if do_ibot:
-            # compute loss
-            ibot_patch_loss = (
-                self.ibot_patch_loss.forward_masked(
-                    student_global_masked_patch_tokens_after_head,
-                    masked_teacher_ibot_softmaxed_centered,
-                    student_masks_flat=masks,
-                    n_masked_patches=n_masked_patches,
-                    masks_weight=masks_weight,
+                # accumulate loss
+                loss_accumulator += self.dino_loss_weight * dino_local_crops_loss
+
+            # process global crops
+            loss_scales = 2  # this is here since we process global crops together
+
+            if do_dino:
+                # compute loss
+                dino_global_crops_loss = (
+                    self.dino_loss(
+                        student_output_list=[student_global_cls_tokens_after_head],
+                        teacher_out_softmaxed_centered_list=[
+                            teacher_dino_softmaxed_centered_list.flatten(0, 1)
+                        ],  # these were chunked and stacked in reverse so A is matched to B
+                    )
+                    * loss_scales
+                    / (n_global_crops_loss_terms + n_local_crops_loss_terms)
                 )
-                * loss_scales
-                * ibot_loss_scale
-            )
 
-            # store for display
-            loss_dict["ibot_loss"] = ibot_patch_loss / 2
+                loss_dict["dino_global_crops_loss"] = dino_global_crops_loss
 
-            # accumulate loss
-            loss_accumulator += self.ibot_loss_weight * ibot_patch_loss
-            return loss_dict, loss_accumulator, student_global_cls_tokens
+                # accumulate loss
+                loss_accumulator += self.dino_loss_weight * dino_global_crops_loss
+
+                student_cls_tokens = student_global_cls_tokens
+
+                if self.do_koleo:
+                    koleo_loss = self.cfg.dino.koleo_loss_weight * sum(
+                        self.koleo_loss(p) for p in student_cls_tokens.chunk(2)
+                    )  # we don't apply koleo loss between cls tokens of a same image
+                    loss_accumulator += koleo_loss
+                    loss_dict["koleo_loss"] = (
+                        koleo_loss / loss_scales
+                    )  # this is to display the same losses as before but we can remove eventually
+
+                if self.do_kde:
+                    kde_loss = self.cfg.dino.kde_loss_weight * self.kde_loss(student_cls_tokens)
+                    loss_accumulator += kde_loss
+                    loss_dict["kde_loss"] = (
+                        kde_loss / loss_scales
+                    )  # this is to display the same losses as before but we can remove eventually
+
+            if do_ibot:
+                # compute loss
+                ibot_patch_loss = (
+                    self.ibot_patch_loss.forward_masked(
+                        student_global_masked_patch_tokens_after_head,
+                        masked_teacher_ibot_softmaxed_centered,
+                        student_masks_flat=masks,
+                        n_masked_patches=n_masked_patches,
+                        masks_weight=masks_weight,
+                    )
+                    * loss_scales
+                    * ibot_loss_scale
+                )
+
+                # store for display
+                loss_dict["ibot_loss"] = ibot_patch_loss / 2
+
+                # accumulate loss
+                loss_accumulator += self.ibot_loss_weight * ibot_patch_loss
+                return loss_dict, loss_accumulator, student_global_cls_tokens
 
     def forward_backward(self, images, teacher_temp):
         loss_dict, loss_accumulator, _ = self.forward_dinov2(images, teacher_temp)
         self.backprop_loss(loss_accumulator)
 
-        # self.fsdp_synchronize_streams()
-
         return loss_dict
-
-    def fsdp_synchronize_streams(self):
-        if self.need_to_synchronize_fsdp_streams:
-            torch.cuda.synchronize()
-            self.student.dino_head._streams = (
-                self.teacher.dino_head._streams
-            ) = self.student.backbone._streams = self.teacher.backbone._streams
-            self.need_to_synchronize_fsdp_streams = False
 
     def update_teacher(self, m):
         student_param_list = []
@@ -402,16 +392,3 @@ class SSLMetaArch(nn.Module):
         for m in self.student.values():
             all_params_groups += self.get_maybe_fused_params_for_submodel(m)
         return all_params_groups
-
-    def prepare_for_distributed_training(self):
-        logger.info("DISTRIBUTED FSDP -- preparing model for distributed training")
-        if has_batchnorms(self.student):
-            raise NotImplementedError
-        # below will synchronize all student subnetworks across gpus:
-        for k, v in self.student.items():
-
-            student_model_cfg = self.cfg.compute_precision.student[k]
-            self.student[k] = get_fsdp_wrapper(student_model_cfg, modules_to_wrap={nn.Linear,peft.tuners.lora.LoraLayer})(self.student[k])
-
-            teacher_model_cfg = self.cfg.compute_precision.teacher[k]
-            self.teacher[k] = get_fsdp_wrapper(teacher_model_cfg, modules_to_wrap={nn.Linear,peft.tuners.lora.LoraLayer})(self.teacher[k])

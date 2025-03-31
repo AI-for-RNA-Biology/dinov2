@@ -1,5 +1,4 @@
 wandb: true
-skip_extended_pre_training: True
 cls_mean: False
 dino:
   head_n_prototypes: [4096,16384,65536]
@@ -17,7 +16,7 @@ ibot:
   loss_weight: 1.0
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]
-  separate_head: False
+  separate_head: True
   head_nlayers: 3
   head_hidden_dim: 2048
 

@@ -37,17 +37,7 @@ def get_cfg_from_file(config_file):
     return cfg
 import omegaconf
 
-def default_setup():
-    distributed.enable(overwrite=True)
-    seed = 0
-    rank = distributed.get_global_rank()
 
-    global logger
-    setup_logging(output='', level=logging.INFO)
-    logger = logging.getLogger("dinov2")
-
-    utils.fix_random_seeds(seed + rank)
-    logger.info("git:\n  {}\n".format(utils.get_sha()))
 def ensure_list(value):
     """Ensure the value is a list (wrap it if needed)."""
     return value if isinstance(value, omegaconf.listconfig.ListConfig) else [value]
