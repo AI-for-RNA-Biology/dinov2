@@ -10,7 +10,7 @@ dino:
   kde_kappa: 0
 
 ibot:
-  head_n_prototypes: [,49152]
+  head_n_prototypes: [49152]
   loss_weight: 1.0
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]

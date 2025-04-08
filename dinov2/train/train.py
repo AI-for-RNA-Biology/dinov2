@@ -151,7 +151,6 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
         wandb.watch(model, log="all")
 
     for epoch in range(1, max_epoch + 1):
-        epoch_losses = []
         for data in metric_logger.log_every(train_data_loader, print_freq=10, header=header):
             avg_epoch_loss = 0
             current_batch_size = data["collated_global_crops"].shape[0] / 2
@@ -221,10 +220,6 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
                     f"gpu_memory: {torch.cuda.memory_allocated() / (1024 ** 3):.2f} GB"
                 )
 
-
-        avg_epoch_loss = sum(epoch_losses) / len(epoch_losses)
-        logger.info("Epoch {} done. Average training loss: {:.4f}".format(epoch, avg_epoch_loss))
-
         # Log average epoch loss to wandb
         if cfg.wandb and not is_debugging():
             wandb.log({"avg_epoch_loss": avg_epoch_loss, "epoch": epoch})
@@ -263,9 +258,9 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
         model.train()
 
     if cfg.student.train_strategy == 'explora':
-        return model.student.backbone.module.merge_and_unload()
+        return model.student.backbone.merge_and_unload()
     else:
-        return model.student.backbone.module
+        return model.student.backbone
 
 
 if __name__ == "__main__":
@@ -294,7 +289,11 @@ if __name__ == "__main__":
 
     for idx, cfg in enumerate(configs):
         save_dir = cfg.train.output_dir
-        print(f"Running experiment {idx + 1}/{len(configs)} named {save_dir}.")
+        print(f"Running experiment {idx + 1}/{len(configs)} named {save_dir}.", flush=True)
+        loss_name = 'KoLeo'
+        if cfg.dino.koleo_loss_weight == 0:
+            loss_name = 'KDE'
+        print(f"Startegy: {cfg.student.train_strategy}, prototypes number: {cfg.dino.head_n_prototypes}, loss: {loss_name} ", flush=True)
 
         # Sanitize configuration
         sanitized_cfg = sanitize_config(cfg)

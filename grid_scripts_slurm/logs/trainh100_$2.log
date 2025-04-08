@@ -1,0 +1,147 @@
+/var/spool/slurm/d/job1510858/slurm_script: line 13: /idiap/temp/avernhes/mambaforge/bin/conda: No such file or directory
+
+CondaError: Run 'conda init' before 'conda activate'
+
+Start to run on hgnk02 at 2024-12-19 18:53:58
+2024-12-19 18:54:26.437709: I tensorflow/core/platform/cpu_feature_guard.cc:193] This TensorFlow binary is optimized with oneAPI Deep Neural Network Library (oneDNN) to use the following CPU instructions in performance-critical operations:  AVX2 AVX512F AVX512_VNNI AVX512_BF16 AVX_VNNI AMX_TILE AMX_INT8 AMX_BF16 FMA
+To enable them in other operations, rebuild TensorFlow with the appropriate compiler flags.
+2024-12-19 18:54:27.718196: I tensorflow/core/util/port.cc:104] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
+2024-12-19 18:54:28.026348: W tensorflow/compiler/xla/stream_executor/platform/default/dso_loader.cc:64] Could not load dynamic library 'libcudart.so.11.0'; dlerror: libcudart.so.11.0: cannot open shared object file: No such file or directory
+2024-12-19 18:54:28.026669: I tensorflow/compiler/xla/stream_executor/cuda/cudart_stub.cc:29] Ignore above cudart dlerror if you do not have a GPU set up on your machine.
+2024-12-19 18:54:31.948736: W tensorflow/compiler/xla/stream_executor/platform/default/dso_loader.cc:64] Could not load dynamic library 'libnvinfer.so.7'; dlerror: libnvinfer.so.7: cannot open shared object file: No such file or directory
+2024-12-19 18:54:31.949397: W tensorflow/compiler/xla/stream_executor/platform/default/dso_loader.cc:64] Could not load dynamic library 'libnvinfer_plugin.so.7'; dlerror: libnvinfer_plugin.so.7: cannot open shared object file: No such file or directory
+2024-12-19 18:54:31.949684: W tensorflow/compiler/tf2tensorrt/utils/py_utils.cc:38] TF-TRT Warning: Cannot dlopen some TensorRT libraries. If you would like to use Nvidia GPU with TensorRT, please make sure the missing libraries mentioned above are installed properly.
+/idiap/temp/avernhes/digitalhistopathology/dinov2/dinov2/layers/swiglu_ffn.py:43: UserWarning: xFormers is available (SwiGLU)
+  warnings.warn("xFormers is available (SwiGLU)")
+/idiap/temp/avernhes/digitalhistopathology/dinov2/dinov2/layers/attention.py:27: UserWarning: xFormers is available (Attention)
+  warnings.warn("xFormers is available (Attention)")
+/idiap/temp/avernhes/digitalhistopathology/dinov2/dinov2/layers/block.py:33: UserWarning: xFormers is available (Block)
+  warnings.warn("xFormers is available (Block)")
+[rank0]:[W1219 18:54:57.791530180 ProcessGroupNCCL.cpp:4115] [PG ID 0 PG GUID 0 Rank 0]  using GPU 0 to perform barrier as devices used by this process are currently unknown. This can potentially cause a hang if this rank to GPU mapping is incorrect.Specify device_ids in barrier() to force use of a particular device,or call init_process_group() with a device_id.
+Using config file: virchow
+Using experience name: virchow_explora
+I20241219 18:55:02 4186063 dinov2 config.py:52] git:
+  sha: 74007d3f729014a3e60d8a56ff9dc3359713a856, status: has uncommitted changes, branch: main
+
+wandb: Using wandb-core as the SDK backend.  Please refer to https://wandb.me/wandb-core for more information.
+wandb: Currently logged in as: albin-vernhes (geniale). Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.18.7
+wandb: Run data is saved locally in /remote/idiap.svm/temp.genomics01/avernhes/digitalhistopathology/dinov2/wandb/run-20241219_185503-tytqb72f
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run virchow_explora
+wandb: ⭐️ View project at https://wandb.ai/geniale/dinov2_extended_pre-training
+wandb: 🚀 View run at https://wandb.ai/geniale/dinov2_extended_pre-training/runs/tytqb72f
+I20241219 18:55:05 4186063 dinov2 config.py:26] sqrt scaling learning rate; base: 0.0005, new: 0.000125
+I20241219 18:55:05 4186063 dinov2 vision_transformer.py:127] using SwiGLU layer as FFN
+I20241219 18:55:10 4186063 dinov2 vision_transformer.py:127] using SwiGLU layer as FFN
+I20241219 18:55:22 4186063 timm.models._builder _builder.py:196] Loading pretrained weights from Hugging Face hub (paige-ai/Virchow2)
+I20241219 18:55:22 4186063 timm.models._hub _hub.py:184] [paige-ai/Virchow2] Safe alternative available for 'pytorch_model.bin' (as 'model.safetensors'). Loading weights using safetensors.
+Loaded weights from virchow
+Missing keys in the state_dict: ['mask_token']
+I20241219 18:55:36 4186063 dinov2 __init__.py:164] OPTIONS -- train_strategy : explora
+I20241219 18:55:36 4186063 dinov2 __init__.py:155] OPTIONS -- architecture : embed_dim: 1280
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:41] OPTIONS -- architecture : embed_dim: 1280
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:52] OPTIONS -- DINO
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:54] OPTIONS -- DINO -- loss_weight: 1.0
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:55] OPTIONS -- DINO -- head_n_prototypes: 16384
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:56] OPTIONS -- DINO -- head_bottleneck_dim: 384
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:57] OPTIONS -- DINO -- head_hidden_dim: 2048
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:69] OPTIONS -- DINO -- applying KOLEO regularization
+I20241219 18:55:36 4186063 dinov2 ssl_meta_arch.py:72] OPTIONS -- DINO -- applying KDE regularization
+W20241219 18:55:36 4186063 py.warnings warnings.py:109] /idiap/temp/avernhes/miniconda3/envs/digitalhisto/lib/python3.10/site-packages/torch/nn/utils/weight_norm.py:143: FutureWarning: `torch.nn.utils.weight_norm` is deprecated in favor of `torch.nn.utils.parametrizations.weight_norm`.
+  WeightNorm.apply(module, name, dim)
+
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:82] OPTIONS -- IBOT
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:83] OPTIONS -- IBOT -- loss_weight: 1.0
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:84] OPTIONS -- IBOT masking -- ibot_mask_ratio_tuple: [0.1, 0.5]
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:85] OPTIONS -- IBOT masking -- ibot_mask_sample_probability: 0.5
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:108] OPTIONS -- IBOT -- head shared with DINO
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:119] Student and Teacher are built: they are both vit_huge network.
+I20241219 18:55:37 4186063 dinov2 ssl_meta_arch.py:408] DISTRIBUTED FSDP -- preparing model for distributed training
+I20241219 18:55:38 4186063 dinov2 augmentations.py:33] ###################################
+I20241219 18:55:38 4186063 dinov2 augmentations.py:34] Using data augmentation parameters:
+I20241219 18:55:38 4186063 dinov2 augmentations.py:35] global_crops_scale: [0.32, 1.0]
+I20241219 18:55:38 4186063 dinov2 augmentations.py:36] local_crops_scale: [0.05, 0.32]
+I20241219 18:55:38 4186063 dinov2 augmentations.py:37] local_crops_number: 8
+I20241219 18:55:38 4186063 dinov2 augmentations.py:38] global_crops_size: 224
+I20241219 18:55:38 4186063 dinov2 augmentations.py:39] local_crops_size: 98
+I20241219 18:55:38 4186063 dinov2 augmentations.py:40] use_ect: False
+I20241219 18:55:38 4186063 dinov2 augmentations.py:41] ect_source_size: 392
+I20241219 18:55:38 4186063 dinov2 augmentations.py:42] ect_base_scale_range: (0.9, 1.1)
+I20241219 18:55:38 4186063 dinov2 augmentations.py:43] ect_aspect_ratio_range: (0.95, 1.05)
+I20241219 18:55:38 4186063 dinov2 augmentations.py:44] ###################################
+I20241219 18:55:38 4186063 dinov2 loaders.py:106] # of training samples: 54,312
+I20241219 18:55:38 4186063 dinov2 loaders.py:150] sampler: epoch
+I20241219 18:55:38 4186063 dinov2 loaders.py:154] # of samples / epoch: 54,312
+I20241219 18:55:38 4186063 dinov2 loaders.py:221] using PyTorch data loader
+I20241219 18:55:38 4186063 dinov2 loaders.py:234] # of batches: 848
+I20241219 18:55:38 4186063 dinov2 param_groups.py:54] chunked fsdp
+I20241219 18:55:38 4186063 dinov2 ssl_meta_arch.py:395] fusing param groups
+I20241219 18:55:38 4186063 dinov2 param_groups.py:64] else code branch
+I20241219 18:55:38 4186063 dinov2 ssl_meta_arch.py:395] fusing param groups
+I20241219 18:55:38 4186063 dinov2 train.py:79] Schedulers ready.
+I20241219 18:55:38 4186063 dinov2 train.py:224] Starting training from iteration 0
+W20241219 18:55:41 4186063 py.warnings warnings.py:109] /remote/idiap.svm/temp.genomics01/avernhes/digitalhistopathology/dinov2/dinov2/train/train.py:256: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with torch.cuda.amp.autocast():
+
+W20241219 18:55:49 4186063 py.warnings warnings.py:109] /idiap/temp/avernhes/digitalhistopathology/dinov2/dinov2/loss/koleo_loss.py:43: FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.
+  with torch.cuda.amp.autocast(enabled=False):
+
+I20241219 18:55:52 4186063 dinov2 helpers.py:102] Training  [  0/848]  eta: 3:26:05    time: 14.582459  data: 2.964986  max mem: 70213
+I20241219 18:56:02 4186063 dinov2 helpers.py:102] Training  [ 10/848]  eta: 0:31:04    time: 2.224998  data: 0.269686  max mem: 70591
+I20241219 18:56:12 4186063 dinov2 helpers.py:102] Training  [ 20/848]  eta: 0:22:34    time: 0.988925  data: 0.000150  max mem: 70592
+I20241219 18:56:22 4186063 dinov2 helpers.py:102] Training  [ 30/848]  eta: 0:19:27    time: 0.988900  data: 0.000146  max mem: 70592
+I20241219 18:56:32 4186063 dinov2 helpers.py:102] Training  [ 40/848]  eta: 0:17:47    time: 0.989362  data: 0.000147  max mem: 70592
+I20241219 18:56:42 4186063 dinov2 helpers.py:102] Training  [ 50/848]  eta: 0:16:42    time: 0.989756  data: 0.000147  max mem: 70593
+I20241219 18:56:52 4186063 dinov2 helpers.py:102] Training  [ 60/848]  eta: 0:15:55    time: 0.989807  data: 0.000142  max mem: 70593
+I20241219 18:57:02 4186063 dinov2 helpers.py:102] Training  [ 70/848]  eta: 0:15:18    time: 0.989712  data: 0.000146  max mem: 70593
+I20241219 18:57:12 4186063 dinov2 helpers.py:102] Training  [ 80/848]  eta: 0:14:48    time: 0.989801  data: 0.000154  max mem: 70593
+I20241219 18:57:22 4186063 dinov2 helpers.py:102] Training  [ 90/848]  eta: 0:14:23    time: 0.989456  data: 0.000152  max mem: 70593
+I20241219 18:57:31 4186063 dinov2 helpers.py:102] Training  [100/848]  eta: 0:14:00    time: 0.989117  data: 0.000146  max mem: 70593
+I20241219 18:57:41 4186063 dinov2 helpers.py:102] Training  [110/848]  eta: 0:13:40    time: 0.989339  data: 0.000143  max mem: 70593
+I20241219 18:57:51 4186063 dinov2 helpers.py:102] Training  [120/848]  eta: 0:13:22    time: 0.989550  data: 0.000142  max mem: 70593
+I20241219 18:58:01 4186063 dinov2 helpers.py:102] Training  [130/848]  eta: 0:13:04    time: 0.989179  data: 0.000141  max mem: 70593
+I20241219 18:58:11 4186063 dinov2 helpers.py:102] Training  [140/848]  eta: 0:12:49    time: 0.997801  data: 0.000140  max mem: 70593
+I20241219 18:58:21 4186063 dinov2 helpers.py:102] Training  [150/848]  eta: 0:12:34    time: 0.998106  data: 0.000140  max mem: 70593
+I20241219 18:58:31 4186063 dinov2 helpers.py:102] Training  [160/848]  eta: 0:12:19    time: 0.989515  data: 0.000142  max mem: 70593
+I20241219 18:58:41 4186063 dinov2 helpers.py:102] Training  [170/848]  eta: 0:12:05    time: 0.989491  data: 0.000143  max mem: 70593
+I20241219 18:58:51 4186063 dinov2 helpers.py:102] Training  [180/848]  eta: 0:11:51    time: 0.989441  data: 0.000146  max mem: 70593
+I20241219 18:59:01 4186063 dinov2 helpers.py:102] Training  [190/848]  eta: 0:11:38    time: 0.989493  data: 0.000146  max mem: 70593
+I20241219 18:59:11 4186063 dinov2 helpers.py:102] Training  [200/848]  eta: 0:11:25    time: 0.989506  data: 0.000143  max mem: 70593
+I20241219 18:59:20 4186063 dinov2 helpers.py:102] Training  [210/848]  eta: 0:11:12    time: 0.989886  data: 0.000146  max mem: 70593
+I20241219 18:59:30 4186063 dinov2 helpers.py:102] Training  [220/848]  eta: 0:11:00    time: 0.990073  data: 0.000156  max mem: 70593
+I20241219 18:59:40 4186063 dinov2 helpers.py:102] Training  [230/848]  eta: 0:10:48    time: 0.989833  data: 0.000155  max mem: 70593
+I20241219 18:59:50 4186063 dinov2 helpers.py:102] Training  [240/848]  eta: 0:10:36    time: 0.989658  data: 0.000148  max mem: 70594
+I20241219 19:00:00 4186063 dinov2 helpers.py:102] Training  [250/848]  eta: 0:10:24    time: 0.989731  data: 0.000150  max mem: 70594
+I20241219 19:00:10 4186063 dinov2 helpers.py:102] Training  [260/848]  eta: 0:10:12    time: 0.989834  data: 0.000155  max mem: 70594
+I20241219 19:00:20 4186063 dinov2 helpers.py:102] Training  [270/848]  eta: 0:10:01    time: 0.989784  data: 0.000157  max mem: 70594
+I20241219 19:00:30 4186063 dinov2 helpers.py:102] Training  [280/848]  eta: 0:09:49    time: 0.989865  data: 0.000154  max mem: 70594
+I20241219 19:00:40 4186063 dinov2 helpers.py:102] Training  [290/848]  eta: 0:09:38    time: 0.989966  data: 0.000154  max mem: 70594
+I20241219 19:00:50 4186063 dinov2 helpers.py:102] Training  [300/848]  eta: 0:09:27    time: 0.989852  data: 0.000153  max mem: 70594
+I20241219 19:00:59 4186063 dinov2 helpers.py:102] Training  [310/848]  eta: 0:09:16    time: 0.989981  data: 0.000152  max mem: 70594
+I20241219 19:01:09 4186063 dinov2 helpers.py:102] Training  [320/848]  eta: 0:09:05    time: 0.990514  data: 0.000155  max mem: 70594
+I20241219 19:01:19 4186063 dinov2 helpers.py:102] Training  [330/848]  eta: 0:08:54    time: 0.990483  data: 0.000159  max mem: 70594
+I20241219 19:01:29 4186063 dinov2 helpers.py:102] Training  [340/848]  eta: 0:08:43    time: 0.990342  data: 0.000157  max mem: 70594
+I20241219 19:01:39 4186063 dinov2 helpers.py:102] Training  [350/848]  eta: 0:08:32    time: 0.990498  data: 0.000154  max mem: 70594
+I20241219 19:01:49 4186063 dinov2 helpers.py:102] Training  [360/848]  eta: 0:08:21    time: 0.990668  data: 0.000154  max mem: 70594
+I20241219 19:01:59 4186063 dinov2 helpers.py:102] Training  [370/848]  eta: 0:08:10    time: 0.990937  data: 0.000159  max mem: 70594
+I20241219 19:02:09 4186063 dinov2 helpers.py:102] Training  [380/848]  eta: 0:08:00    time: 0.990761  data: 0.000160  max mem: 70594
+I20241219 19:02:19 4186063 dinov2 helpers.py:102] Training  [390/848]  eta: 0:07:49    time: 0.990568  data: 0.000158  max mem: 70594
+I20241219 19:02:29 4186063 dinov2 helpers.py:102] Training  [400/848]  eta: 0:07:38    time: 0.990509  data: 0.000156  max mem: 70594
+I20241219 19:02:39 4186063 dinov2 helpers.py:102] Training  [410/848]  eta: 0:07:28    time: 0.990469  data: 0.000151  max mem: 70594
+I20241219 19:02:48 4186063 dinov2 helpers.py:102] Training  [420/848]  eta: 0:07:17    time: 0.990774  data: 0.000152  max mem: 70594
+I20241219 19:02:58 4186063 dinov2 helpers.py:102] Training  [430/848]  eta: 0:07:07    time: 0.990963  data: 0.000159  max mem: 70594
+I20241219 19:03:08 4186063 dinov2 helpers.py:102] Training  [440/848]  eta: 0:06:56    time: 0.996479  data: 0.000156  max mem: 70594
+I20241219 19:03:18 4186063 dinov2 helpers.py:102] Training  [450/848]  eta: 0:06:46    time: 0.996274  data: 0.000153  max mem: 70594
+I20241219 19:03:28 4186063 dinov2 helpers.py:102] Training  [460/848]  eta: 0:06:35    time: 0.990441  data: 0.000152  max mem: 70594
+I20241219 19:03:38 4186063 dinov2 helpers.py:102] Training  [470/848]  eta: 0:06:25    time: 0.990606  data: 0.000157  max mem: 70594
+I20241219 19:03:48 4186063 dinov2 helpers.py:102] Training  [480/848]  eta: 0:06:14    time: 0.990871  data: 0.000163  max mem: 70594
+I20241219 19:03:58 4186063 dinov2 helpers.py:102] Training  [490/848]  eta: 0:06:04    time: 0.990991  data: 0.000160  max mem: 70594
+I20241219 19:04:08 4186063 dinov2 helpers.py:102] Training  [500/848]  eta: 0:05:54    time: 0.990912  data: 0.000157  max mem: 70594
+I20241219 19:04:18 4186063 dinov2 helpers.py:102] Training  [510/848]  eta: 0:05:43    time: 0.990709  data: 0.000157  max mem: 70594
+I20241219 19:04:28 4186063 dinov2 helpers.py:102] Training  [520/848]  eta: 0:05:33    time: 0.990655  data: 0.000156  max mem: 70594
+I20241219 19:04:38 4186063 dinov2 helpers.py:102] Training  [530/848]  eta: 0:05:23    time: 0.990911  data: 0.000157  max mem: 70594
+I20241219 19:04:47 4186063 dinov2 helpers.py:102] Training  [540/848]  eta: 0:05:12    time: 0.990952  data: 0.000161  max mem: 70594
+I20241219 19:04:57 4186063 dinov2 helpers.py:102] Training  [550/848]  eta: 0:05:02    time: 0.990433  data: 0.000170  max mem: 70594
+I20241219 19:05:07 4186063 dinov2 helpers.py:102] Training  [560/848]  eta: 0:04:52    time: 0.990037  data: 0.000164  max mem: 70594
+slurmstepd: error: *** JOB 1510858 ON hgnk02 CANCELLED AT 2024-12-19T19:05:13 ***

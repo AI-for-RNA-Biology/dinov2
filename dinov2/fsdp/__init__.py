@@ -33,14 +33,14 @@ class SingleGPUCheckpointer(Checkpointer):
         save_file = os.path.join(save_dir, basename)
 
         self.logger.info("Saving checkpoint to {}".format(save_file))
-        if self.model.student.backbone.module is LoraModel:
-            model = self.model.student.backbone.module.merge_and_unload()
+        if self.model.student.backbone is LoraModel:
+            model = self.model.student.backbone.merge_and_unload()
         else:
-            model = self.model.student.backbone.module
+            model = self.model.student.backbone
         torch.save(model, save_file)
 
     def load(self, *args, **kwargs):
-        return self.model.student.backbone.module.merge_and_unload()
+        return self.model.student.backbone.merge_and_unload()
 
     def has_checkpoint(self) -> bool:
         save_file = os.path.join(self.save_dir, "last_checkpoint")
