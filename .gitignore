@@ -9,3 +9,6 @@ dist/
 *.swp
 eva/
 .vscode/
+experiments/
+pretrained_models/
+images.hdf5
