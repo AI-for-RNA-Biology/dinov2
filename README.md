@@ -1,26 +1,28 @@
 # DINOv2 extended pre-training
 
-This is a fork from DinoV2 original repo. This code is intended to facilitate extended pre-training of pathology foundation models using ExPLoRA or fully retraining the model.
+This is a fork from [DinoV2 original repository](#https://github.com/facebookresearch/dinov2). It has been adapted to facilitate extended pre-training of pathology foundation models using [ExPLoRA](#https://arxiv.org/abs/2406.10973) or fully retraining the model.
 
-## Requirement
+## Installation
 
-This code has been developped for linux but may function on other OS.
+This code was developed on a 64-bit Debian GNU/Linux system (x86_64), running kernel version 6.1.0-26-amd64 (Debian 6.1.112-1), with dynamic preemption enabled (PREEMPT_DYNAMIC). It has been run on a NVIDIA GeForce RTX 3090 GPU, but should be compatible with other GPUs.
 
-First you have to instal the environement:
+
+First you have to install the environement:
 
 ```bash
 conda env create -f conda.yaml  
 ```
 
-You may have a problem with cuml-cu12. This depend on your cuda version. For example if you are using cuda 11.7 you will have to change this line for cuml-cu11.
+### FAQ: Environment problems
 
-The code require a GPU to run because of the distributed training functions from dinov2. Ultimatly this should be fixable.
+You may have a problem with cuml-cu12. This depend on your cuda version. For example if you are using cuda 11.7 you will have to install cuml-cu11 instead.
+
 
 ## Pretrained models
 
-Currently only 3 models are trainable from the get go: UNI, UNI2 and Virchow2
+Currently, we have implemented models: [UNI](#https://github.com/mahmoodlab/UNI), [UNI2](#https://github.com/mahmoodlab/UNI) and [Virchow2](#https://arxiv.org/abs/2408.00738). However, extented pre-training strategy has been implemented for UNI only, as it was the only model with available training parameters at the time of our study.
 
-In order to train other models you will need to create the corresponding ViT architecture using the yaml and modify the function `def load_weights(student, teacher, args). `
+In order to train other models you will need to create the corresponding ViT architecture and modify the function `dinov2/dinov2/models/__init__.py/load_weights`.
 
 <table>
   <thead>
@@ -94,65 +96,43 @@ In order to train other models you will need to create the corresponding ViT arc
   </tbody>
 </table>
 
-## Configuration of your extended pre-training
+## Extended pre-training
 
-You can run the training using:
+You can run the extended pre-training using:
 
 ```bash
-PYTHONPATH=$(pwd) python dinov2/train/train.py config_file_name
-PYTHONPATH=$(pwd) python dinov2/train/train.py plism
+PYTHONPATH=$(pwd) python dinov2/train/train.py path_to_your_config_file
 ```
 
-The diffrent configurations that i've used are stored in `configs` folder. Args from `ssl_default_config.yaml` will be used if no config file is given and if an argument is not specified in the selected configuration file.
+The different configurations we used in our study are stored in `configs` folder. Args from `ssl_default_config.yaml` will be used if no config file is given and if an argument is not specified in the selected configuration file.
 
 ## Yaml parameters
 
-Refere to [DinoV2](https://github.com/facebookresearch/dinov2) documentation for paramters that are already present for ssl.
+Refer to [DinoV2](https://github.com/facebookresearch/dinov2) documentation for parameters that are were already present for self-supervised learning.
 
-The `wandb` parameter controle if wandb is used for logging or not.  You will need an account in order for the logging to work properly. Else the code will constantly print indications.
-
-There are 2 possible `data_type` in order to contain the patches :
-
-1. Use  `images` if you store every patch directly in your data
-2. Use hdf5 if you store those images in an hdf5
-
-Those images will be transformed into 224 * 224 images and inputed to the model in both case.
-
+Other added parameters:
+- `wandb`: controls if wandb is used for logging or not.  You will need an account in order for the logging to work properly. Otherwise the code will constantly print indications.
+- `data_path`: path to your patches dataset
+- `data_type`: use `images` if you store all your patches in the given `data_path`, or `hdf5` if you store them in a .hdf5 file. The patches will be resized to 224 * 224 pixels.
 You will then have to complete `data_path` and `output_dir`.
+- `train_strategy`: `explora` or `full` for the extended-pretraining strategy. Default is set to `full`.
+- `kde_loss_weight`: weight for the KDE loss
+- `kde_kappa`: kappa argument in the KDE loss
+- `koleo_loss_weight`: weight for the KoLeo loss
 
 ```yaml
+wandb:
 train:
   data_type:
   data_path:
   output_dir: 
-```
-
-For now there exist only 2 training strategies explora or default full training there is also a parameter to controle wich pretrained model you are using.
-
-```
+  
 student:
   train_strategy:
   pretrained_weights:
-```
 
-Using this parameters you can controle the kde loss:
-
-```yaml
 dino:
   kde_loss_weight: 
   kde_kappa: 
+  koleo_loss_weight:
 ```
-
-The code use epoch instead of steps that are usind with the original DinoV2 repo
-
-## Yaml parameters if you want to launch multiple trainings
-
-The idea here is to grid search on multiple parameters. The grid search will for loop on 3 sets of parameters that will be contained in yaml lists :
-
-1. The number of prototype in dino and ibot
-2. The parameters in koleo and kde loss
-3. Traning strategy and batch size
-
-Consequently you will have to use a list as output_dir parameter.
-
-An example of this type of training is the file [plism](configs/plism.yaml).
