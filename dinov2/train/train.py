@@ -10,7 +10,7 @@ from dinov2.fsdp import SingleGPUCheckpointer
 from dinov2.data import make_data_loader, make_dataset
 import dinov2.distributed as distributed
 from dinov2.logging import MetricLogger
-from dinov2.utils.utils import CosineScheduler
+from dinov2.utils.utils import CosineScheduler, fix_random_seeds
 from dinov2.train.ssl_meta_arch import SSLMetaArch
 from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, generate_linked_configs
 import wandb
@@ -23,6 +23,13 @@ torchvision.disable_beta_transforms_warning()
 
 # Ignore xFormers availability warnings
 warnings.filterwarnings("ignore", message="xFormers is available")
+
+# Force deterministic behavior for reproducibility
+# os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
+# torch.use_deterministic_algorithms(True)
+# torch.backends.cudnn.deterministic = True
+
+
 
 logger = logging.getLogger("dinov2")
 
@@ -264,6 +271,8 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
 
 
 if __name__ == "__main__":
+
+    fix_random_seeds(seed=42)
     # Parse command-line arguments
     if len(sys.argv) >= 1:
         config_file = sys.argv[1]

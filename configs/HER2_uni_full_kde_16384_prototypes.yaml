@@ -45,8 +45,8 @@ optim:
 train:
   batch_size: 25
   split: 0.95
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/group/genomics/lfournier/digitalhistopathology/dinov2/extended_pretrained_models/HER2_uni_full_kde_16384_prototypes
+  data_path: ../../../results/compute_patches/filtered
+  output_dir: ../../digitalhistopathology/dinov2/extended_pretrained_models/fixedseed1/HER2_uni_full_kde_16384_prototypes
   seed: 0
   num_workers: 4
   cache_dataset: true

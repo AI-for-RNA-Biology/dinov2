@@ -12,3 +12,4 @@ eva/
 experiments/
 pretrained_models/
 images.hdf5
+configs_local/*

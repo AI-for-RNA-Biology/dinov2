@@ -1,6 +1,6 @@
 wandb: true
 dino:
-  head_n_prototypes: [49152]
+  head_n_prototypes: 65536
   loss_weight: 1.0
   head_bottleneck_dim: 256
   head_nlayers: 3
@@ -10,7 +10,7 @@ dino:
   kde_kappa: 0
 
 ibot:
-  head_n_prototypes: [49152]
+  head_n_prototypes: 65536
   loss_weight: 1.0
   mask_sample_probability: 0.5
   mask_ratio_min_max: [0.1, 0.5]
@@ -45,11 +45,8 @@ optim:
 train:
   batch_size: 25
   data_type: images
-  data_path: ../results/compute_patches/filtered
-  output_dir: [models/HER2/uni/uni_full/koleo_8192_prototypes,
-                models/HER2/uni/uni_full/koleo_12288_prototypes,
-                models/HER2/uni/uni_full/koleo_32768_prototypes,
-                models/HER2/uni/uni_full/koleo_49152_prototypes]
+  data_path: ../../../results/compute_patches/filtered
+  output_dir: ../../extended_pretrained_models/model
   embed_dim: 1024
   seed: 0
   num_workers: 4

@@ -44,8 +44,8 @@ optim:
   adamw_beta2: 0.999
 train:
   batch_size: 25
-  data_path: /idiap/temp/avernhes/digitalhistopathology/results/compute_patches/filtered
-  output_dir: /idiap/group/genomics/lfournier/digitalhistopathology/dinov2/extended_pretrained_models/HER2_uni_explora_koleo_4096_prototypes
+  data_path: ../../../results/compute_patches/filtered
+  output_dir: ../../digitalhistopathology/dinov2/extended_pretrained_models/fixedseed1/HER2_uni_explora_koleo_4096_prototypes
   embed_dim: 1024
   seed: 0
   num_workers: 4

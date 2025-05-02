@@ -1,9 +1,0 @@
-data_csv: "../results/training/selected_invasive_cancer_knn.csv"
-
-model: "uni"
-first_freezed_layer_number: 0
-retrained_model_path: ""
-percentage_freezed_layers: 0.1
-training-type: "contrastive"
-contrastive_params:
-  temperature: 0.1
