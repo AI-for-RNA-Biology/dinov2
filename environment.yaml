@@ -860,4 +860,4 @@ dependencies:
       - zict==3.0.0
 variables:
   CUDA_HOME: /usr/local/cuda
-prefix: /idiap/temp/avernhes/miniconda3/envs/digitalhisto
+prefix: /path/to/your/conda/envs/digitalhisto
