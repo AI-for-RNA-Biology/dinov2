@@ -79,28 +79,7 @@ import glob
 import gzip
 import pickle
 import pandas as pd
-def load_patches_infos(self):
-    """Load the patches information from the patches_info_filename attribute.
 
-    Returns:
-        pd.DataFrame: Dataframe with the patches information.
-    """
-    patches_info_filename = "/idiap/temp/avernhes/digitalhistopathology/results/TNBC/patches_info.pkl.gz"
-    if patches_info_filename.endswith(".pkl.gz"):
-        with gzip.open(patches_info_filename) as file:
-            patches_info = pickle.load(file)
-        patches_info = (
-            pd.DataFrame.from_records(patches_info)
-            .sort_values(by="name")
-            .reset_index(drop=True)
-            .rename(columns={"name": "index"})
-            .set_index("index")
-        )
-    elif patches_info_filename.endswith(".csv"):
-        patches_info = pd.read_csv(self.patches_info_filename).set_index("index")
-    else:
-        raise Exception("The file format for self.patches_info_filename is not supported. It needs a .pkl.gz or .csv!")
-    return patches_info
 
 def make_dataset(
     cfg,
