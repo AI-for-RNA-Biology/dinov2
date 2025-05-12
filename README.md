@@ -1,6 +1,6 @@
 # DINOv2 extended pre-training
 
-This is a fork from [DinoV2 original repository](#https://github.com/facebookresearch/dinov2). It has been adapted to facilitate extended pre-training of pathology foundation models using [ExPLoRA](#https://arxiv.org/abs/2406.10973) or fully retraining the model.
+This is a fork from [DinoV2 original repository](https://github.com/facebookresearch/dinov2). It has been adapted to facilitate extended pre-training of pathology foundation models using [ExPLoRA](https://arxiv.org/abs/2406.10973) or fully retraining the model.
 
 ## Installation
 
@@ -20,7 +20,7 @@ You may have a problem with cuml-cu12. This depend on your cuda version. For exa
 
 ## Pretrained models
 
-Currently, we have implemented models: [UNI](#https://github.com/mahmoodlab/UNI), [UNI2](#https://github.com/mahmoodlab/UNI) and [Virchow2](#https://arxiv.org/abs/2408.00738). However, extented pre-training strategy has been implemented for UNI only, as it was the only model with available training parameters at the time of our study.
+Currently, we have implemented models: [UNI](https://github.com/mahmoodlab/UNI), [UNI2](https://github.com/mahmoodlab/UNI) and [Virchow2](https://arxiv.org/abs/2408.00738). However, extented pre-training strategy has been implemented for UNI only, as it was the only model with available training parameters at the time of our study.
 
 In order to train other models you will need to create the corresponding ViT architecture and modify the function `dinov2/dinov2/models/__init__.py/load_weights`.
 
