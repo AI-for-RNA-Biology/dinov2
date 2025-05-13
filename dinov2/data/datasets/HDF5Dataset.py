@@ -1,3 +1,10 @@
+#
+# SPDX-FileCopyrightText: Copyright © 2025 Idiap Research Institute <contact@idiap.ch>
+#
+# SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+#
 import h5py
 from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms

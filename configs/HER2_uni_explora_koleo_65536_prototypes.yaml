@@ -1,3 +1,10 @@
+#
+# SPDX-FileCopyrightText: Copyright © 2025 Idiap Research Institute <contact@idiap.ch>
+#
+# SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+#
 dino:
   loss_weight: 1.0
   head_n_prototypes: 65536
