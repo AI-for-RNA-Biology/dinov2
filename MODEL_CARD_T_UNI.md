@@ -1,6 +1,6 @@
 SPDX-FileCopyrightText: Copyright © 2025 Idiap Research Institute <contact@idiap.ch>
 SPDX-FileContributor: Lisa Fournier <lisa.fournier@idiap.ch>
-SPDX-License-Identifier: GPL-3.0-only
+SPDX-License-Identifier: Apache 2.0
 
 # Model Card for the T-UNI models
 
