@@ -2,6 +2,7 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 
 # References:
 #   https://github.com/facebookresearch/dino/blob/master/vision_transformer.py
@@ -32,7 +33,6 @@ except ImportError:
     XFORMERS_AVAILABLE = False
     warnings.warn("xFormers is not available (Attention)")
 
-
 class Attention(nn.Module):
     def __init__(
         self,
@@ -48,21 +48,28 @@ class Attention(nn.Module):
         head_dim = dim // num_heads
         self.scale = head_dim**-0.5
 
-        self.qkv = nn.Linear(dim, dim * 3, bias=qkv_bias)
+        # Separate Linear layers for q, k, and v projections
+        self.q_proj = nn.Linear(dim, dim, bias=qkv_bias)
+        self.k_proj = nn.Linear(dim, dim, bias=qkv_bias)
+        self.v_proj = nn.Linear(dim, dim, bias=qkv_bias)
+        
         self.attn_drop = nn.Dropout(attn_drop)
         self.proj = nn.Linear(dim, dim, bias=proj_bias)
         self.proj_drop = nn.Dropout(proj_drop)
 
     def forward(self, x: Tensor) -> Tensor:
         B, N, C = x.shape
-        qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)
 
-        q, k, v = qkv[0] * self.scale, qkv[1], qkv[2]
-        attn = q @ k.transpose(-2, -1)
+        # Separate projections for q, k, v
+        q = self.q_proj(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0, 2, 1, 3) * self.scale
+        k = self.k_proj(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0, 2, 1, 3)
+        v = self.v_proj(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0, 2, 1, 3)
 
-        attn = attn.softmax(dim=-1)
+        # Standard attention computation
+        attn = (q @ k.transpose(-2, -1)).softmax(dim=-1)
         attn = self.attn_drop(attn)
 
+        # Compute attention output
         x = (attn @ v).transpose(1, 2).reshape(B, N, C)
         x = self.proj(x)
         x = self.proj_drop(x)
@@ -77,13 +84,17 @@ class MemEffAttention(Attention):
             return super().forward(x)
 
         B, N, C = x.shape
-        qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)
 
-        q, k, v = unbind(qkv, 2)
+        # Compute q, k, v separately for memory-efficient attention
+        q = self.q_proj(x).reshape(B, N, self.num_heads, C // self.num_heads)
+        k = self.k_proj(x).reshape(B, N, self.num_heads, C // self.num_heads)
+        v = self.v_proj(x).reshape(B, N, self.num_heads, C // self.num_heads)
 
+        # Memory-efficient attention with optional bias
         x = memory_efficient_attention(q, k, v, attn_bias=attn_bias)
-        x = x.reshape([B, N, C])
+        x = x.reshape(B, N, C)
 
+        # Apply output projection and dropout
         x = self.proj(x)
         x = self.proj_drop(x)
         return x

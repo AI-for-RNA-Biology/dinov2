@@ -2,6 +2,7 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 
 from dataclasses import dataclass
 from enum import Enum
@@ -67,7 +68,7 @@ def _make_mmap_tarball(tarballs_root: str, mmap_cache_size: int):
     return _mmap_tarball
 
 
-class ImageNet22k(ExtendedVisionDataset):
+class ImageNet22k(  ):
     _GZIPPED_INDICES: Set[int] = {
         841_545,
         1_304_131,

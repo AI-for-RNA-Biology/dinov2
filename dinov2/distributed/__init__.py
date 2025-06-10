@@ -2,6 +2,7 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 
 import os
 import random
@@ -122,7 +123,7 @@ def _collect_env_vars() -> Dict[str, str]:
 
 
 def _is_slurm_job_process() -> bool:
-    return "SLURM_JOB_ID" in os.environ
+    return False
 
 
 def _parse_slurm_node_list(s: str) -> List[str]:

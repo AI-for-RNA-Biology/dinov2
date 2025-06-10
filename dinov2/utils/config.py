@@ -2,19 +2,21 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 
+from ast import arg
 import math
 import logging
 import os
+from xxlimited import new
 
 from omegaconf import OmegaConf
 
 import dinov2.distributed as distributed
 from dinov2.logging import setup_logging
 from dinov2.utils import utils
-from dinov2.configs import dinov2_default_config
 
-
+import itertools
 logger = logging.getLogger("dinov2")
 
 
@@ -22,51 +24,59 @@ def apply_scaling_rules_to_cfg(cfg):  # to fix
     if cfg.optim.scaling_rule == "sqrt_wrt_1024":
         base_lr = cfg.optim.base_lr
         cfg.optim.lr = base_lr
-        cfg.optim.lr *= math.sqrt(cfg.train.batch_size_per_gpu * distributed.get_global_size() / 1024.0)
+        cfg.optim.lr *= math.sqrt(cfg.train.batch_size * distributed.get_global_size() / 1024.0)
         logger.info(f"sqrt scaling learning rate; base: {base_lr}, new: {cfg.optim.lr}")
     else:
         raise NotImplementedError
     return cfg
 
 
-def write_config(cfg, output_dir, name="config.yaml"):
-    logger.info(OmegaConf.to_yaml(cfg))
-    saved_cfg_path = os.path.join(output_dir, name)
-    with open(saved_cfg_path, "w") as f:
-        OmegaConf.save(config=cfg, f=f)
-    return saved_cfg_path
-
-
-def get_cfg_from_args(args):
-    args.output_dir = os.path.abspath(args.output_dir)
-    args.opts += [f"train.output_dir={args.output_dir}"]
-    default_cfg = OmegaConf.create(dinov2_default_config)
-    cfg = OmegaConf.load(args.config_file)
-    cfg = OmegaConf.merge(default_cfg, cfg, OmegaConf.from_cli(args.opts))
+def get_cfg_from_file(config_file):
+    default_cfg = OmegaConf.load(os.path.join("configs", "ssl_default_config.yaml"))
+    cfg = OmegaConf.load(os.path.join("configs", config_file + ".yaml"))
+    cfg = OmegaConf.merge(default_cfg, cfg)
     return cfg
+import omegaconf
 
 
-def default_setup(args):
-    distributed.enable(overwrite=True)
-    seed = getattr(args, "seed", 0)
-    rank = distributed.get_global_rank()
+def ensure_list(value):
+    """Ensure the value is a list (wrap it if needed)."""
+    return value if isinstance(value, omegaconf.listconfig.ListConfig) else [value]
 
-    global logger
-    setup_logging(output=args.output_dir, level=logging.INFO)
-    logger = logging.getLogger("dinov2")
+def generate_linked_configs(cfg):
+    """Generate configurations with linked grid search parameters while handling single values. The koleo and kde loss are linked , batch size and train strategy are linked, and the head_n_prototypes from ibot and dino are linked. """
+    # Ensure train_strategy & batch_size are lists
+    train_batches = ensure_list(cfg.train.batch_size)
+    train_strategies = ensure_list(cfg.student.train_strategy)
 
-    utils.fix_random_seeds(seed + rank)
-    logger.info("git:\n  {}\n".format(utils.get_sha()))
-    logger.info("\n".join("%s: %s" % (k, str(v)) for k, v in sorted(dict(vars(args)).items())))
+    # Ensure head_n_prototypes are lists
+    dino_prototypes = ensure_list(cfg.dino.head_n_prototypes)
+    ibot_prototypes = ensure_list(cfg.ibot.head_n_prototypes)
 
+    # Ensure loss parameters are lists
+    koleo_weights = ensure_list(cfg.dino.koleo_loss_weight)
+    kde_losses = ensure_list(cfg.dino.kde_loss_weight)
+    kde_kappas = ensure_list(cfg.dino.kde_kappa)
+    output_dirs = ensure_list(cfg.train.output_dir)
 
-def setup(args):
-    """
-    Create configs and perform basic setups.
-    """
-    cfg = get_cfg_from_args(args)
-    os.makedirs(args.output_dir, exist_ok=True)
-    default_setup(args)
-    apply_scaling_rules_to_cfg(cfg)
-    write_config(cfg, args.output_dir)
-    return cfg
+    # Generate configurations
+    configs = []
+    for i in range(len(train_batches)):
+        for m in range(len(koleo_weights)):
+            for k in range(len(dino_prototypes)):
+                new_cfg = OmegaConf.create(OmegaConf.to_container(cfg, resolve=True))  # Deep copy
+                # Assign linked parameters
+                new_cfg.train.batch_size = train_batches[i]
+                new_cfg.student.train_strategy = train_strategies[i]
+                new_cfg.dino.head_n_prototypes = dino_prototypes[k]
+                new_cfg.ibot.head_n_prototypes = ibot_prototypes[k]
+                new_cfg.dino.koleo_loss_weight = koleo_weights[m]
+                new_cfg.dino.kde_loss_weight = kde_losses[m]
+                new_cfg.dino.kde_kappa = kde_kappas[m]
+                new_cfg.train.output_dir = output_dirs[
+                    i * len(koleo_weights) * len(dino_prototypes) + m * len(dino_prototypes) + k
+                ]
+
+                configs.append(new_cfg)
+
+    return configs

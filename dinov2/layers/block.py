@@ -2,6 +2,7 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 
 # References:
 #   https://github.com/facebookresearch/dino/blob/master/vision_transformer.py
@@ -41,6 +42,7 @@ except ImportError:
 
 
 class Block(nn.Module):
+
     def __init__(
         self,
         dim: int,
@@ -57,6 +59,9 @@ class Block(nn.Module):
         norm_layer: Callable[..., nn.Module] = nn.LayerNorm,
         attn_class: Callable[..., nn.Module] = Attention,
         ffn_layer: Callable[..., nn.Module] = Mlp,
+        mlp_input_dim: int = None,
+        mlp_hidden_dim: int = None,
+        mlp_output_dim: int = None,
     ) -> None:
         super().__init__()
         # print(f"biases: qkv: {qkv_bias}, proj: {proj_bias}, ffn: {ffn_bias}")
@@ -72,11 +77,11 @@ class Block(nn.Module):
         self.ls1 = LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
         self.drop_path1 = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
 
+
         self.norm2 = norm_layer(dim)
-        mlp_hidden_dim = int(dim * mlp_ratio)
         self.mlp = ffn_layer(
-            in_features=dim,
-            hidden_features=mlp_hidden_dim,
+            in_features=mlp_input_dim or dim,
+            hidden_features= mlp_hidden_dim or int(dim * mlp_ratio),
             act_layer=act_layer,
             drop=drop,
             bias=ffn_bias,

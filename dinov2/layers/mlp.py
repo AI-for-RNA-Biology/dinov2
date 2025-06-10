@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
-
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 # References:
 #   https://github.com/facebookresearch/dino/blob/master/vision_transformer.py
 #   https://github.com/rwightman/pytorch-image-models/tree/master/timm/layers/mlp.py
@@ -11,7 +11,7 @@
 from typing import Callable, Optional
 
 from torch import Tensor, nn
-
+import torch
 
 class Mlp(nn.Module):
     def __init__(

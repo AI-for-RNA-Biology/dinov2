@@ -1,4 +1,4 @@
-name: dinov2
+name: dinov2_extended
 channels:
   - defaults
   - pytorch
@@ -6,17 +6,25 @@ channels:
   - xformers
   - conda-forge
 dependencies:
-  - python=3.9
-  - pytorch::pytorch=2.0.0
-  - pytorch::pytorch-cuda=11.7.0
-  - pytorch::torchvision=0.15.0
+  - python=3.10
+  - pytorch::pytorch
+  - pytorch::torchvision
+  - pytorch::torchaudio
+  - pytorch::pytorch-cuda=12.1
   - omegaconf
-  - torchmetrics=0.10.3
+  - torchmetrics
   - fvcore
   - iopath
-  - xformers::xformers=0.0.18
+  - xformers::xformers
+  - conda-forge::h5py  # Now via conda
+  - conda-forge::scikit-learn  # sklearn
+  - conda-forge::seaborn
   - pip
   - pip:
-    - git+https://github.com/facebookincubator/submitit
-    - --extra-index-url https://pypi.nvidia.com
-    - cuml-cu11
+      - wandb
+      - timm
+      - peft
+      - git+https://github.com/facebookincubator/submitit
+      - --extra-index-url https://pypi.nvidia.com
+      - cuml-cu12
+      - opencv-python

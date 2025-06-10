@@ -7,5 +7,10 @@ dist/
 **/.ipynb_checkpoints/**
 
 *.swp
-
+eva/
 .vscode/
+experiments/
+pretrained_models/
+images.hdf5
+configs_local/*
+.bashrc

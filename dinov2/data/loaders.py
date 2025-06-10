@@ -2,14 +2,21 @@
 #
 # This source code is licensed under the Apache License, Version 2.0
 # found in the LICENSE file in the root directory of this source tree.
-
+# It has been modified from the original version by SPDX-FileContributor: Albin Vernhes <albin.vernhes@idiap.ch>
 import logging
 from enum import Enum
 from typing import Any, Callable, List, Optional, TypeVar
 
+from cv2 import resize
+from numpy import double
+from sympy import Q, frac
+import test
 import torch
 from torch.utils.data import Sampler
 
+from dinov2 import data
+from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
+from dinov2.data.datasets.HDF5Dataset import HDF5Dataset, SSLHDF5Dataset
 from .datasets import ImageNet, ImageNet22k
 from .samplers import EpochSampler, InfiniteSampler, ShardedInfiniteSampler
 
@@ -62,39 +69,84 @@ def _parse_dataset_str(dataset_str: str):
         raise ValueError(f'Unsupported dataset "{name}"')
 
     return class_, kwargs
+import os
+from typing import Callable, Optional
+import random
+from dinov2.data.datasets.HDF5Dataset import HDF5Dataset
+from dinov2.data.datasets.HistopathologicalDataset import HistopathologicalDataset
+from dinov2.data.augmentations import DataAugmentationDINO, DataAugmentationSupervised, DataAugmentationResize
+import glob
+import gzip
+import pickle
+import pandas as pd
 
 
 def make_dataset(
-    *,
-    dataset_str: str,
-    transform: Optional[Callable] = None,
-    target_transform: Optional[Callable] = None,
+    cfg,
+    supervised: bool = False,
 ):
     """
     Creates a dataset with the specified parameters.
 
     Args:
-        dataset_str: A dataset string description (e.g. ImageNet:split=TRAIN).
+        data_path: Path to the dataset.
+        split: The dataset split to use ("train" or "test").
         transform: A transform to apply to images.
         target_transform: A transform to apply to targets.
 
     Returns:
         The created dataset.
     """
-    logger.info(f'using dataset: "{dataset_str}"')
+    dino_transform = DataAugmentationDINO(
+        cfg.crops.global_crops_scale,
+        cfg.crops.local_crops_scale,
+        cfg.crops.local_crops_number,
+        global_crops_size=cfg.crops.global_crops_size,
+        local_crops_size=cfg.crops.local_crops_size,
+    )
+    transform_resize = DataAugmentationResize(
+        cfg.crops.global_crops_size,
+    )
 
-    class_, kwargs = _parse_dataset_str(dataset_str)
-    dataset = class_(transform=transform, target_transform=target_transform, **kwargs)
+    if cfg.train.data_type == "camelyon":
+        x_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_x.h5")
+        if supervised:
 
-    logger.info(f"# of dataset samples: {len(dataset):,d}")
+            y_train_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_train_y.h5")
+            train_dataset = HDF5Dataset(x_train_path, y_train_path, transform_resize)
 
-    # Aggregated datasets do not expose (yet) these attributes, so add them.
-    if not hasattr(dataset, "transform"):
-        setattr(dataset, "transform", transform)
-    if not hasattr(dataset, "target_transform"):
-        setattr(dataset, "target_transform", target_transform)
+            x_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_x.h5")
+            y_test_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_test_y.h5")
+            test_dataset = HDF5Dataset(x_test_path, y_test_path, transform_resize)
 
-    return dataset
+            x_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_x.h5")
+            y_validation_path = os.path.join(cfg.train.data_path, "camelyonpatch_level_2_split_valid_y.h5")
+            validation_dataset = HDF5Dataset(x_validation_path, y_validation_path, transform_resize)
+
+        ssl_dataset = SSLHDF5Dataset(
+            [x_train_path, x_test_path, x_validation_path],
+            transform=dino_transform,
+        )
+        if supervised:
+            return ssl_dataset, train_dataset, validation_dataset, test_dataset
+        else:
+            return ssl_dataset
+    if cfg.train.data_type == "hdf5":
+        h5 = glob.glob(cfg.train.data_path + "/*hdf5")
+        return SSLHDF5Dataset(h5, transform=dino_transform)
+    else:
+        images_files = [
+            f
+            for f in os.listdir(cfg.train.data_path)
+            if f.lower().endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif"))
+        ]
+        random.shuffle(images_files)
+        train_images = images_files
+        train_dataset = HistopathologicalDataset(cfg.train.data_path, train_images, transform=dino_transform)
+
+        logger.info(f"# of training samples: {len(train_dataset):,d}")
+
+    return train_dataset
 
 
 def _make_sampler(
@@ -161,21 +213,14 @@ def _make_sampler(
 
 
 T = TypeVar("T")
+from functools import partial
 
 
 def make_data_loader(
     *,
     dataset,
     batch_size: int,
-    num_workers: int,
-    shuffle: bool = True,
-    seed: int = 0,
-    sampler_type: Optional[SamplerType] = SamplerType.INFINITE,
-    sampler_size: int = -1,
-    sampler_advance: int = 0,
-    drop_last: bool = True,
-    persistent_workers: bool = False,
-    collate_fn: Optional[Callable[[List[T]], Any]] = None,
+    cfg,
 ):
     """
     Creates a data loader with the specified parameters.
@@ -193,14 +238,38 @@ def make_data_loader(
         persistent_workers: maintain the workers Dataset instances alive after a dataset has been consumed once.
         collate_fn: Function that performs batch collation
     """
+    # setup data preprocessing
+    from dinov2.data import (
+        SamplerType,
+        collate_data_and_cast,
+        MaskingGenerator,
+    )
 
+    img_size = cfg.crops.global_crops_size
+    patch_size = cfg.student.patch_size
+    n_tokens = (img_size // patch_size) ** 2
+    mask_generator = MaskingGenerator(
+        input_size=(img_size // patch_size, img_size // patch_size),
+        max_num_patches=0.5 * img_size // patch_size * img_size // patch_size,
+    )
+    collate_fn = partial(
+        collate_data_and_cast,
+        mask_ratio_tuple=cfg.ibot.mask_ratio_min_max,
+        mask_probability=cfg.ibot.mask_sample_probability,
+        n_tokens=n_tokens,
+        mask_generator=mask_generator,
+        dtype=torch.half,
+    )
+    test = cfg.train.test
+
+    sampler_type = SamplerType.EPOCH
     sampler = _make_sampler(
         dataset=dataset,
         type=sampler_type,
-        shuffle=shuffle,
-        seed=seed,
-        size=sampler_size,
-        advance=sampler_advance,
+        shuffle=True,
+        seed=42,
+        size=-1,
+        advance=0,
     )
 
     logger.info("using PyTorch data loader")
@@ -208,10 +277,9 @@ def make_data_loader(
         dataset,
         sampler=sampler,
         batch_size=batch_size,
-        num_workers=num_workers,
+        num_workers=cfg.train.num_workers,
         pin_memory=True,
-        drop_last=drop_last,
-        persistent_workers=persistent_workers,
+        drop_last=True,
         collate_fn=collate_fn,
     )
 
