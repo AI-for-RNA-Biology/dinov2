@@ -14,3 +14,4 @@ pretrained_models/
 images.hdf5
 configs_local/*
 .bashrc
+extended_pretrained_models/
