@@ -15,6 +15,7 @@ from omegaconf import OmegaConf
 import dinov2.distributed as distributed
 from dinov2.logging import setup_logging
 from dinov2.utils import utils
+import omegaconf
 
 import itertools
 logger = logging.getLogger("dinov2")
@@ -31,12 +32,28 @@ def apply_scaling_rules_to_cfg(cfg):  # to fix
     return cfg
 
 
+# def get_cfg_from_file(config_file):
+#     default_cfg = OmegaConf.load(os.path.join("configs", "ssl_default_config.yaml"))
+#     cfg = OmegaConf.load(os.path.join("configs", config_file + ".yaml"))
+#     cfg = OmegaConf.merge(default_cfg, cfg)
+#     return cfg
 def get_cfg_from_file(config_file):
+    # Check if config_file is already a full path (contains / and extension)
+    if ('/' in config_file or '\\' in config_file) and '.' in os.path.basename(config_file):
+        # It's already a full path
+        config_path = config_file
+    else:
+        # It's just a filename, construct the path
+        config_path = os.path.join("configs", config_file + ".yaml")
+    
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"Config file not found: {config_path}")
+        
     default_cfg = OmegaConf.load(os.path.join("configs", "ssl_default_config.yaml"))
-    cfg = OmegaConf.load(os.path.join("configs", config_file + ".yaml"))
+    cfg = OmegaConf.load(config_path)
     cfg = OmegaConf.merge(default_cfg, cfg)
     return cfg
-import omegaconf
+
 
 
 def ensure_list(value):
