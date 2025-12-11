@@ -20,7 +20,7 @@ from dinov2.utils.utils import CosineScheduler, fix_random_seeds
 from dinov2.train.ssl_meta_arch import SSLMetaArch
 from dinov2.utils.config import get_cfg_from_file, apply_scaling_rules_to_cfg, generate_linked_configs
 import wandb
-from plism import plism_metrics
+# from plism import plism_metrics
 import omegaconf
 from torch.amp import GradScaler, autocast
 
@@ -129,6 +129,7 @@ def do_train(cfg, model, save_dir, train_dataset, test_dataset=None):
         batch_size=cfg.train.batch_size,
         cfg=cfg,
     )
+    
     if cfg.train.test:
         test_data_loader = make_data_loader(
             dataset=test_dataset,
@@ -301,6 +302,8 @@ if __name__ == "__main__":
     configs = generate_linked_configs(base_cfg) if contains_list(base_cfg) else [base_cfg]
     # Setup dataset
     train_dataset = make_dataset(cfg=configs[0], supervised=False)
+    
+    print(train_dataset, flush=True)
 
     for idx, cfg in enumerate(configs):
         save_dir = cfg.train.output_dir
@@ -326,7 +329,7 @@ if __name__ == "__main__":
         model = do_train(cfg, model, save_dir, train_dataset)
 
         # Run evaluation if needed
-        if "plism" in config_file:
-            plism_metrics(model, save_dir)
+        # if "plism" in config_file:
+        #     plism_metrics(model, save_dir)
 
     print("All grid search experiments completed.")
