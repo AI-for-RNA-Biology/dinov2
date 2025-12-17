@@ -44,12 +44,12 @@ def get_cfg_from_file(config_file):
         config_path = config_file
     else:
         # It's just a filename, construct the path
-        config_path = os.path.join("configs", config_file + ".yaml")
+        config_path = os.path.join("config", "extended_pretraining", config_file + ".yaml")
     
     if not os.path.exists(config_path):
         raise FileNotFoundError(f"Config file not found: {config_path}")
         
-    default_cfg = OmegaConf.load(os.path.join("configs", "ssl_default_config.yaml"))
+    default_cfg = OmegaConf.load(os.path.join("config", "extended_pretraining", "ssl_default_config.yaml"))
     cfg = OmegaConf.load(config_path)
     cfg = OmegaConf.merge(default_cfg, cfg)
     return cfg
