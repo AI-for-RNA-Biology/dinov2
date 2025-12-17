@@ -1,10 +1,10 @@
 name: dinov2_extended
 channels:
-  - defaults
   - pytorch
   - nvidia
   - xformers
-  - conda-forge
+  - conda-forge  
+  - defaults
 dependencies:
   - python=3.10
   - pytorch::pytorch
@@ -16,9 +16,9 @@ dependencies:
   - fvcore
   - iopath
   - xformers::xformers
-  - conda-forge::h5py  # Now via conda
-  - conda-forge::scikit-learn  # sklearn
-  - conda-forge::seaborn
+  - h5py  # Now via conda
+  - scikit-learn  # sklearn
+  - seaborn
   - pip
   - pip:
       - wandb

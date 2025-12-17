@@ -1,6 +1,8 @@
 # DINOv2 extended pre-training
 
-This is a fork from [DinoV2 original repository](https://github.com/facebookresearch/dinov2). It has been adapted to facilitate extended pre-training of pathology foundation models using [ExPLoRA](https://arxiv.org/abs/2406.10973) or fully retraining the model.
+This is a fork from [DinoV2 original repository](https://github.com/facebookresearch/dinov2). It has been adapted to facilitate extended pre-training of pathology foundation models using [ExPLoRA](https://arxiv.org/abs/2406.10973) or fully retraining the model, and is used as a submodule of the [TumorArchetype_FM](https://github.com/AI-for-RNA-Biology/TumorArchetype_FM) project.
+
+All experiment configuration files and downstream analysis code are located in the parent repository.
 
 ## Installation
 
@@ -12,6 +14,9 @@ First you have to install the environement:
 ```bash
 conda env create -f conda.yaml  
 ```
+
+This environment is intended for extended pre-training and is separate from the environment used for downstream analysis in TumorArchetype_FM.
+
 
 ### FAQ: Environment problems
 
@@ -101,10 +106,11 @@ In order to train other models you will need to create the corresponding ViT arc
 You can run the extended pre-training using:
 
 ```bash
-PYTHONPATH=$(pwd) python dinov2/train/train.py path_to_your_config_file
+PYTHONPATH=$(pwd)/dinov2 python dinov2/dinov2/train/train.py path_to_your_config_file
 ```
 
-The different configurations we used in our study are stored in `configs` folder. Args from `ssl_default_config.yaml` will be used if no config file is given and if an argument is not specified in the selected configuration file.
+The different configurations we used in our study are stored in the parent TumorArchetype_FM repository, under `config/extended_pretraining`.
+
 
 ## Yaml parameters
 
